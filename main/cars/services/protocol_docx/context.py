@@ -12,6 +12,7 @@ from .calculations import (
     calc_light_absorption_uncertainty,
     u_co_pct,
     u_control_force_n,
+    u_bumper_distance_mm,
     u_linear_by_value_mm,
     u_protruding_elements_mm,
 )
@@ -1466,16 +1467,41 @@ PARKING_ELECTRIC_NOT_APPLICABLE = (
 
 
 def build_parking_control_force_values(brake):
+    parking_brake_type = getattr(brake, "parking_brake_type", None)
+    if parking_brake_type == "electric":
+        a_5_1_4_3_status = PARKING_ELECTRIC_NOT_APPLICABLE
+    elif parking_brake_type is None:
+        a_5_1_4_3_status = "-"
+    else:
+        a_5_1_4_3_status = "соответствует"
+    a_5_1_4_3_conclusion = (
+        static_conclusion("Приложение №8 п.1.8.3")
+        if a_5_1_4_3_status == "соответствует"
+        else "-"
+    )
+
     # Электрический (кнопочный) стояночный тормоз — усилие не измеряется, пункт не применяется.
-    if getattr(brake, "parking_brake_type", None) == "electric":
-        return {"a_5_1_5_status": PARKING_ELECTRIC_NOT_APPLICABLE, "a_5_1_5_conclusion": "-"}
+    if parking_brake_type == "electric":
+        return {
+            "a_5_1_4_3_status": a_5_1_4_3_status,
+            "a_5_1_4_3_conclusion": a_5_1_4_3_conclusion,
+            "a_5_1_5_status": PARKING_ELECTRIC_NOT_APPLICABLE,
+            "a_5_1_5_conclusion": "-",
+        }
 
     force = getattr(brake, "parking_brake_control_force_n", None)
     value = value_with_unit_or_dash(True, force, 2, "Н")
     if value == "-":
-        return {"a_5_1_5_status": "-", "a_5_1_5_conclusion": "-"}
+        return {
+            "a_5_1_4_3_status": a_5_1_4_3_status,
+            "a_5_1_4_3_conclusion": a_5_1_4_3_conclusion,
+            "a_5_1_5_status": "-",
+            "a_5_1_5_conclusion": "-",
+        }
 
     return {
+        "a_5_1_4_3_status": a_5_1_4_3_status,
+        "a_5_1_4_3_conclusion": a_5_1_4_3_conclusion,
         "a_5_1_5_status": value,
         "a_5_1_5_conclusion": conclusion_text(
             "Соответствует требованиям",
@@ -1932,9 +1958,76 @@ def build_protocol_docx_context(protocol):
             getattr(measurement, "opening_roof_present", None)
         ),
 
-        "protruding_elements_doors_mm": fmt_num(
+        "protruding_elements_doors_mm": value_with_unit_or_dash(
+            True,
             getattr(measurement, "protruding_elements_doors_mm", None),
             2,
+            "мм",
+        ),
+        "protruding_elements_front_left_mm": value_with_unit_or_dash(
+            True,
+            getattr(measurement, "protruding_elements_front_left_mm", None),
+            2,
+            "мм",
+        ),
+        "protruding_elements_front_right_mm": value_with_unit_or_dash(
+            True,
+            getattr(measurement, "protruding_elements_front_right_mm", None),
+            2,
+            "мм",
+        ),
+        "protruding_elements_rear_left_mm": value_with_unit_or_dash(
+            True,
+            getattr(measurement, "protruding_elements_rear_left_mm", None),
+            2,
+            "мм",
+        ),
+        "protruding_elements_rear_right_mm": value_with_unit_or_dash(
+            True,
+            getattr(measurement, "protruding_elements_rear_right_mm", None),
+            2,
+            "мм",
+        ),
+        "protruding_elements_trunk_mm": value_with_unit_or_dash(
+            True,
+            getattr(measurement, "protruding_elements_trunk_mm", None),
+            2,
+            "мм",
+        ),
+        "a_16_9_front_left_protrusion_result": result_with_uncertainty_if_applicable(
+            True,
+            getattr(measurement, "protruding_elements_front_left_mm", None),
+            fmt_num(u_protruding_elements_mm(), 2),
+            2,
+            "мм",
+        ),
+        "a_16_9_front_right_protrusion_result": result_with_uncertainty_if_applicable(
+            True,
+            getattr(measurement, "protruding_elements_front_right_mm", None),
+            fmt_num(u_protruding_elements_mm(), 2),
+            2,
+            "мм",
+        ),
+        "a_16_9_rear_left_protrusion_result": result_with_uncertainty_if_applicable(
+            True,
+            getattr(measurement, "protruding_elements_rear_left_mm", None),
+            fmt_num(u_protruding_elements_mm(), 2),
+            2,
+            "мм",
+        ),
+        "a_16_9_rear_right_protrusion_result": result_with_uncertainty_if_applicable(
+            True,
+            getattr(measurement, "protruding_elements_rear_right_mm", None),
+            fmt_num(u_protruding_elements_mm(), 2),
+            2,
+            "мм",
+        ),
+        "a_16_9_trunk_protrusion_result": result_with_uncertainty_if_applicable(
+            True,
+            getattr(measurement, "protruding_elements_trunk_mm", None),
+            fmt_num(u_protruding_elements_mm(), 2),
+            2,
+            "мм",
         ),
         "protruding_elements_other_mm": fmt_num(
             getattr(measurement, "protruding_elements_other_mm", None),
@@ -2268,6 +2361,41 @@ def build_protocol_docx_context(protocol):
     context.update(build_eco_values(protocol, measurement))
     context.update(build_front_fog_values(light))
     context.update(build_rear_fog_values(light))
+    for position in ("front_right", "front_left", "rear_right", "rear_left"):
+        field = f"bumper_to_body_distance_{position}_mm"
+        value = getattr(measurement, field, None)
+        uncertainty = u_bumper_distance_mm(value)
+        context[field] = fmt_num(value, 2)
+        context[f"a_16_7_bumper_{position}_result"] = result_with_uncertainty_if_applicable(
+            True,
+            value,
+            fmt_num(uncertainty, 2),
+            2,
+            "мм",
+        )
+    context["a_16_7_conclusion"] = conclusion_text(
+        "Соответствует требованиям ТР ТС 018/2011",
+        "Приложение №4 п.3.6.7",
+        "Требование: расстояние между краем бампера и кузовом не превышает 20 мм",
+        "Результаты измерений:",
+        f"спереди справа: {context['a_16_7_bumper_front_right_result']}",
+        f"спереди слева: {context['a_16_7_bumper_front_left_result']}",
+        f"сзади справа: {context['a_16_7_bumper_rear_right_result']}",
+        f"сзади слева: {context['a_16_7_bumper_rear_left_result']}",
+    )
+    context["a_16_9_conclusion"] = conclusion_text(
+        "Соответствует требованиям ТР ТС 018/2011",
+        "Приложение №4 п.3.6.9",
+        "Требование: ручки дверей и багажника не выступают более чем на 40 мм, "
+        "остальные выступающие элементы - более чем на 30 мм",
+        "Результаты измерений:",
+        f"спереди справа: {context['a_16_9_front_right_protrusion_result']}",
+        f"спереди слева: {context['a_16_9_front_left_protrusion_result']}",
+        f"сзади справа: {context['a_16_9_rear_right_protrusion_result']}",
+        f"сзади слева: {context['a_16_9_rear_left_protrusion_result']}",
+        f"ручка багажника: {context['a_16_9_trunk_protrusion_result']}",
+        f"остальные элементы: {context['a_16_9_other_protrusion_result']}",
+    )
     context.update(build_sun_strip_values(measurement))
     context.update(build_parking_control_force_values(brake))
     # Поверки СИ / аттестации ИО на дату отбора (без действующей — ближайшая, см. генератор).

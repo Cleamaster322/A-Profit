@@ -5,6 +5,7 @@ import TextField from "@mui/material/TextField";
 import {renderField, renderSelect} from "./protocolInspectionHelpers.jsx";
 import {calculateMeasuredSpeedKmh} from "./speedCalculations.js";
 import {isDieselLikeVehicle, isElectricVehicle, isPetrolLikeVehicle} from "./electricVehicleFields.js";
+import {calculateGasSampleVolumeLPerH} from "./gasSampleCalculations.js";
 
 function ProtocolInspectionMisc({
                                     form,
@@ -17,6 +18,10 @@ function ProtocolInspectionMisc({
                                     subsectionTitleSx,
                                 }) {
     const measuredSpeedKmh = calculateMeasuredSpeedKmh(form.speed_by_speedometer_kmh);
+    const gasSampleVolumeLPerH = calculateGasSampleVolumeLPerH(
+        form.exhaust_pipe_diameter_mm,
+        form.exhaust_air_flow_speed_ms,
+    );
     const electric = isElectricVehicle(form);
     // CO у дизеля не меряют, коэффициент поглощения света — у бензина.
     const showCo = !isDieselLikeVehicle(form);
@@ -130,14 +135,19 @@ function ProtocolInspectionMisc({
             </Typography>
 
             <Grid container spacing={2} sx={{mb: 3}}>
-                {renderField({
+                {[
+                    ["bumper_to_body_distance_front_right_mm", "Спереди справа, мм"],
+                    ["bumper_to_body_distance_front_left_mm", "Спереди слева, мм"],
+                    ["bumper_to_body_distance_rear_right_mm", "Сзади справа, мм"],
+                    ["bumper_to_body_distance_rear_left_mm", "Сзади слева, мм"],
+                ].map(([name, label]) => renderField({
                     form,
                     handleChange,
                     textFieldSx,
-                    label: "Расстояние между краем бампера и кузовом, мм",
-                    name: "bumper_to_body_distance_mm",
-                    md: 6,
-                })}
+                    label,
+                    name,
+                    md: 3,
+                }))}
 
                 {renderSelect({
                     form,
@@ -185,21 +195,37 @@ function ProtocolInspectionMisc({
             </Typography>
 
             <Grid container spacing={2} sx={{mb: 3}}>
-                {renderField({
+                {[
+                    ["protruding_elements_front_left_mm", "Передняя левая дверь, мм"],
+                    ["protruding_elements_front_right_mm", "Передняя правая дверь, мм"],
+                    ["protruding_elements_rear_left_mm", "Задняя левая дверь, мм"],
+                    ["protruding_elements_rear_right_mm", "Задняя правая дверь, мм"],
+                    ["protruding_elements_trunk_mm", "Ручка багажника, мм"],
+                ].map(([name, label]) => renderField({
                     form,
                     handleChange,
                     textFieldSx,
-                    label: "Ручки дверей, багажника, мм",
-                    name: "protruding_elements_doors_mm",
-                    md: 6,
-                })}
+                    label,
+                    name,
+                    md: 4,
+                }))}
 
                 {renderField({
                     form,
                     handleChange,
                     textFieldSx,
-                    label: "Остальные элементы, мм",
+                    label: "Остальные элементы (максимальное значение), мм",
                     name: "protruding_elements_other_mm",
+                    md: 6,
+                })}
+
+                {/* А.16.2: в техзапись (максимальное значение) и в таблицу для техзаписи; в протоколе всегда «не применяется». */}
+                {renderField({
+                    form,
+                    handleChange,
+                    textFieldSx,
+                    label: "Эмблемы и другие декоративные объекты, мм",
+                    name: "emblems_protrusion_mm",
                     md: 6,
                 })}
             </Grid>
@@ -335,6 +361,38 @@ function ProtocolInspectionMisc({
                         name: "co_max_pct",
                         md: 6,
                     })}
+
+                    {/* Газовые измерения по ТЗ идут после CO. */}
+                    {showCo && renderField({
+                        form,
+                        handleChange,
+                        textFieldSx,
+                        label: "Диаметр выхлопной трубы, мм",
+                        name: "exhaust_pipe_diameter_mm",
+                        md: 4,
+                    })}
+
+                    {showCo && renderField({
+                        form,
+                        handleChange,
+                        textFieldSx,
+                        label: "Скорость потока воздуха, м/с",
+                        name: "exhaust_air_flow_speed_ms",
+                        md: 4,
+                    })}
+
+                    {showCo && (
+                        <Grid size={{xs: 12, md: 4}}>
+                            <TextField
+                                id="gas_sample_volume_l_per_h"
+                                label="Объем анализируемой смеси, л/ч (расчетный)"
+                                value={gasSampleVolumeLPerH}
+                                fullWidth
+                                slotProps={{input: {readOnly: true}}}
+                                sx={textFieldSx}
+                            />
+                        </Grid>
+                    )}
                 </Grid>
 
                 {showLightAbsorption && (

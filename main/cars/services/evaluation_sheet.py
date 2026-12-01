@@ -364,11 +364,41 @@ def _rows():
     add("speed", f"п.А.12.3 {GOST_33670}", "Скорость транспортного средства", "Километры в час, км/ч", ISD,
         # Фактическая скорость (спидометр × 0,95), как в протоколе.
         "± 0,15 %", relative_error_row("actual_speed_kmh", "measurement", "0.15", resolution="0.1"))
-    add("bumper_distance", f"п.А.16.7 {GOST_33670}", "Расстояние между краем бампера и кузовом",
-        "Миллиметры, мм", TAPE, "",
-        linear_by_value_row("bumper_to_body_distance_mm", "measurement", BUMPER_MM_INTERVAL_ERROR_MM))
-    add("protrusion_doors", f"п.А.16.9 {GOST_33670}", "Выступание дверной ручки за наружную поверхность кузова",
-        "Миллиметры, мм", RULER, "±0,1 мм", abs_error_row("protruding_elements_doors_mm", "measurement", "0.1"))
+    for position, label in (
+        ("front_right", "спереди справа"),
+        ("front_left", "спереди слева"),
+        ("rear_right", "сзади справа"),
+        ("rear_left", "сзади слева"),
+    ):
+        add(
+            f"bumper_distance_{position}",
+            f"п.А.16.7 {GOST_33670}",
+            f"Расстояние между краем бампера и кузовом {label}",
+            "Миллиметры, мм",
+            TAPE,
+            "",
+            linear_by_value_row(
+                f"bumper_to_body_distance_{position}_mm",
+                "measurement",
+                BUMPER_MM_INTERVAL_ERROR_MM,
+            ),
+        )
+    for position, label in (
+        ("front_left", "передней левой"),
+        ("front_right", "передней правой"),
+        ("rear_left", "задней левой"),
+        ("rear_right", "задней правой"),
+        ("trunk", "багажника"),
+    ):
+        add(
+            f"protrusion_{position}",
+            f"п.А.16.9 {GOST_33670}",
+            f"Выступание ручки {label} за наружную поверхность кузова",
+            "Миллиметры, мм",
+            RULER,
+            "±0,1 мм",
+            abs_error_row(f"protruding_elements_{position}_mm", "measurement", "0.1"),
+        )
     add("protrusion_other", f"п.А.16.9 {GOST_33670}", "Выступающие элементы", "Миллиметры, мм", RULER,
         "±0,1 мм", abs_error_row("protruding_elements_other_mm", "measurement", "0.1"))
 

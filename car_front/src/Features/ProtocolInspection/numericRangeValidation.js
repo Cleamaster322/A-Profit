@@ -1,6 +1,9 @@
 // Диапазоны по «Таблица диапазоны.xlsx» (templates/). Поля, которые в протоколе записаны
 // статично (частота сети, ближний свет, указатели поворота, габариты, основной стоп-сигнал),
 // и масса Drom не проверяются. Те же правила — в main/cars/numeric_validation.py.
+import {isPetrolLikeVehicle} from "./electricVehicleFields.js";
+import {calculateGasSampleVolumeValue} from "./gasSampleCalculations.js";
+
 const NUMERIC_RANGE_RULES = {
     ambient_temp_c: {min: 19, max: 21, label: "Температура окружающей среды", unit: "°C"},
     ambient_humidity_pct: {min: 48, max: 66, label: "Относительная влажность", unit: "%"},
@@ -51,6 +54,11 @@ const NUMERIC_RANGE_RULES = {
     light_absorption_5: {min: 0, max: 1.5, label: "Дымность, замер 5", unit: "м⁻¹"},
     light_absorption_6: {min: 0, max: 1.5, label: "Дымность, замер 6", unit: "м⁻¹"},
     protruding_elements_doors_mm: {min: 0, max: 39, label: "Выступание ручек дверей и багажника", unit: "мм"},
+    protruding_elements_front_left_mm: {min: 0, max: 39, label: "Выступание ручки передней левой двери", unit: "мм"},
+    protruding_elements_front_right_mm: {min: 0, max: 39, label: "Выступание ручки передней правой двери", unit: "мм"},
+    protruding_elements_rear_left_mm: {min: 0, max: 39, label: "Выступание ручки задней левой двери", unit: "мм"},
+    protruding_elements_rear_right_mm: {min: 0, max: 39, label: "Выступание ручки задней правой двери", unit: "мм"},
+    protruding_elements_trunk_mm: {min: 0, max: 39, label: "Выступание ручки багажника", unit: "мм"},
     protruding_elements_other_mm: {min: 0, max: 29, label: "Выступание остальных элементов", unit: "мм"},
     vehicle_length_mm: {min: 0, max: 8148, label: "Длина транспортного средства", unit: "мм"},
     vehicle_width_mm: {min: 0, max: 4499, label: "Ширина транспортного средства", unit: "мм"},
@@ -76,6 +84,12 @@ const NUMERIC_RANGE_RULES = {
     additional_brake_signal_optical_center_shift_mm: {min: 0, max: 149, label: "Смещение центра дополнительного сигнала торможения", unit: "мм"},
     rear_fog_upper_point_mm: {min: 251, max: 999, label: "Задние противотуманные фонари, верхняя точка", unit: "мм"},
     rear_fog_lower_point_mm: {min: 251, max: 999, label: "Задние противотуманные фонари, нижняя точка", unit: "мм"},
+    bumper_to_body_distance_front_right_mm: {min: 0, max: 20, label: "Расстояние от бампера до кузова спереди справа", unit: "мм"},
+    bumper_to_body_distance_front_left_mm: {min: 0, max: 20, label: "Расстояние от бампера до кузова спереди слева", unit: "мм"},
+    bumper_to_body_distance_rear_right_mm: {min: 0, max: 20, label: "Расстояние от бампера до кузова сзади справа", unit: "мм"},
+    bumper_to_body_distance_rear_left_mm: {min: 0, max: 20, label: "Расстояние от бампера до кузова сзади слева", unit: "мм"},
+    exhaust_pipe_diameter_mm: {min: 0, max: 150, label: "Диаметр выхлопной трубы", unit: "мм"},
+    exhaust_air_flow_speed_ms: {min: 0.5, max: 20, label: "Скорость потока воздуха", unit: "м/с"},
     turn_signal_frequency_hz: {min: 1.4, max: 1.6, allowedValues: [1.4, 1.5, 1.6], label: "Частота указателей поворота", unit: "Гц"},
     turn_signal_frequency_per_min: {min: 84, max: 96, allowedValues: [84, 90, 96], label: "Частота указателей поворота", unit: "проблесков/мин"},
 };
@@ -176,8 +190,23 @@ function getUpperLowerOrderError(fieldName, form) {
     return `${pair.label}: верхнее значение должно быть больше нижнего.`;
 }
 
+function getGasSampleVolumeError(form) {
+    if (!isPetrolLikeVehicle(form)) return "";
+
+    const volume = calculateGasSampleVolumeValue(
+        form.exhaust_pipe_diameter_mm,
+        form.exhaust_air_flow_speed_ms,
+    );
+    if (volume === null || volume >= 60) return "";
+
+    return "Расчетный объем анализируемой смеси должен быть не менее 60 л/ч.";
+}
+
 export function getNumericFieldError(fieldName, form) {
-    return getNumericRangeError(fieldName, form) || getUpperLowerOrderError(fieldName, form);
+    const gasVolumeError = ["exhaust_pipe_diameter_mm", "exhaust_air_flow_speed_ms"].includes(fieldName)
+        ? getGasSampleVolumeError(form)
+        : "";
+    return getNumericRangeError(fieldName, form) || gasVolumeError || getUpperLowerOrderError(fieldName, form);
 }
 
 export function validateProtocolNumericRanges(form) {
@@ -193,6 +222,10 @@ export function validateProtocolNumericRanges(form) {
     for (const pair of UPPER_LOWER_MEASUREMENT_PAIRS) {
         const message = getUpperLowerOrderError(pair.upper, form);
         if (message) errors.push({fieldName: pair.upper, message});
+    }
+    const gasVolumeError = getGasSampleVolumeError(form);
+    if (gasVolumeError) {
+        errors.push({fieldName: "exhaust_air_flow_speed_ms", message: gasVolumeError});
     }
     const actual = parseNumericValue(form.actual_speed_kmh);
     const speedometer = parseNumericValue(form.speed_by_speedometer_kmh);

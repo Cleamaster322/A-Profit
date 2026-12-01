@@ -467,6 +467,10 @@ class ProtocolMeasurement(DashFieldsMixin, models.Model):
     # Кузов и наружные элементы
     bumper_bends_to_body = models.BooleanField(blank=True, null=True)
     bumper_to_body_distance_mm = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+    bumper_to_body_distance_front_right_mm = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+    bumper_to_body_distance_front_left_mm = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+    bumper_to_body_distance_rear_right_mm = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+    bumper_to_body_distance_rear_left_mm = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
 
     opening_roof_present = models.BooleanField(blank=True, null=True)
     # А.18.4.2 / А.18.4.4: выступающие элементы, планки и ребра крыши из жесткого материала.
@@ -481,7 +485,14 @@ class ProtocolMeasurement(DashFieldsMixin, models.Model):
     )
 
     protruding_elements_doors_mm = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+    protruding_elements_front_left_mm = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+    protruding_elements_front_right_mm = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+    protruding_elements_rear_left_mm = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+    protruding_elements_rear_right_mm = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+    protruding_elements_trunk_mm = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
     protruding_elements_other_mm = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+    # А.16.2: максимальное выступание эмблем и других декоративных объектов (в техзапись; в протоколе всегда «не применяется»).
+    emblems_protrusion_mm = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
 
     # Стекла
     glass_transparency_right_pct = models.DecimalField(max_digits=6, decimal_places=2, blank=True, null=True)
@@ -496,6 +507,10 @@ class ProtocolMeasurement(DashFieldsMixin, models.Model):
     # Шум отработавших газов
     exhaust_noise_constant_db = models.DecimalField(max_digits=8, decimal_places=2, blank=True, null=True)
     exhaust_noise_deceleration_db = models.DecimalField(max_digits=8, decimal_places=2, blank=True, null=True)
+
+    # Объем анализируемой смеси для газоанализатора (бензин и бензин-гибрид): вводные для расчета.
+    exhaust_pipe_diameter_mm = models.DecimalField(max_digits=8, decimal_places=2, blank=True, null=True)
+    exhaust_air_flow_speed_ms = models.DecimalField(max_digits=8, decimal_places=2, blank=True, null=True)
 
     # Содержание CO
     co_min_pct = models.DecimalField(max_digits=8, decimal_places=3, blank=True, null=True)

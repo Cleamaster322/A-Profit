@@ -275,6 +275,25 @@ def calc_light_absorption_average(measurement):
     return sum(values) / Decimal(len(values))
 
 
+# Как во вкладке «Расчет объема» шаблона «Таблица для техзаписи.xlsx»: π = 3,14.
+GAS_SAMPLE_PI = Decimal("3.14")
+
+
+def calc_gas_sample_volume_l_per_h(measurement):
+    """
+    Объем анализируемой смеси для газоанализатора, л/ч:
+    площадь сечения выхлопной трубы π·d²/4 (d в метрах) × скорость потока, м/с × 3600 × 1000.
+    """
+    diameter_mm = decimal_value(get_value(measurement, "exhaust_pipe_diameter_mm"))
+    speed_ms = decimal_value(get_value(measurement, "exhaust_air_flow_speed_ms"))
+    if diameter_mm is None or speed_ms is None:
+        return None
+
+    diameter_m = diameter_mm / Decimal("1000")
+    area_m2 = GAS_SAMPLE_PI * diameter_m * diameter_m / Decimal("4")
+    return speed_ms * area_m2 * Decimal("3600") * Decimal("1000")
+
+
 def standard_uncertainty_type_a(values):
     """Type A standard uncertainty of the mean for repeated measurements."""
     values = [decimal_value(value) for value in values]
@@ -948,7 +967,19 @@ def build_uncertainty_values(protocol=None):
     noise_u = u_noise_db()
     steering_u = u_steering_backlash_deg()
     sun_strip_u = u_linear_by_value_mm(get_value(measurement, "sun_strip_width_mm"))
-    bumper_distance_u = u_bumper_distance_mm(get_value(measurement, "bumper_to_body_distance_mm"))
+    bumper_distance_uncertainties = {
+        f"u_{field}": fmt_num(
+            u_bumper_distance_mm(get_value(measurement, field)),
+            2,
+        )
+        for field in (
+            "bumper_to_body_distance_mm",
+            "bumper_to_body_distance_front_right_mm",
+            "bumper_to_body_distance_front_left_mm",
+            "bumper_to_body_distance_rear_right_mm",
+            "bumper_to_body_distance_rear_left_mm",
+        )
+    }
     protruding_elements_u = u_protruding_elements_mm()
     tire_depth_u = u_tire_depth_mm()
     glass_u = u_glass_transparency_pct()
@@ -1175,7 +1206,12 @@ def build_uncertainty_values(protocol=None):
         # Прочее
         # =========================
         "u_sun_strip_width_mm": fmt_num(sun_strip_u, 2),
-        "u_bumper_to_body_distance_mm": fmt_num(bumper_distance_u, 2),
+        **bumper_distance_uncertainties,
+        "u_protruding_elements_front_left_mm": fmt_num(protruding_elements_u, 2),
+        "u_protruding_elements_front_right_mm": fmt_num(protruding_elements_u, 2),
+        "u_protruding_elements_rear_left_mm": fmt_num(protruding_elements_u, 2),
+        "u_protruding_elements_rear_right_mm": fmt_num(protruding_elements_u, 2),
+        "u_protruding_elements_trunk_mm": fmt_num(protruding_elements_u, 2),
         "u_protruding_elements_doors_mm": fmt_num(protruding_elements_u, 2),
         "u_protruding_elements_other_mm": fmt_num(protruding_elements_u, 2),
 

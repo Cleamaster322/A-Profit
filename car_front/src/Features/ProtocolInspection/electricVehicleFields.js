@@ -2,7 +2,8 @@
 // (у замерщика и у оператора) и очищаются при сохранении протокола.
 // Гибрид-бензин ведет себя как бензин, гибрид-дизель — как дизель.
 
-const CO_FIELDS = ["co_min_pct", "co_max_pct"];
+// Вводные для объема анализируемой смеси нужны только вместе с CO (бензин, бензин-гибрид).
+const CO_FIELDS = ["exhaust_pipe_diameter_mm", "exhaust_air_flow_speed_ms", "co_min_pct", "co_max_pct"];
 
 const LIGHT_ABSORPTION_FIELDS = [
     "light_absorption_1",

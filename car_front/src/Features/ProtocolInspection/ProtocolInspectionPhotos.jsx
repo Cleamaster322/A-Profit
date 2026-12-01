@@ -11,6 +11,10 @@ import CardMedia from "@mui/material/CardMedia";
 import CardContent from "@mui/material/CardContent";
 import CardActions from "@mui/material/CardActions";
 import CircularProgress from "@mui/material/CircularProgress";
+import Dialog from "@mui/material/Dialog";
+import DialogActions from "@mui/material/DialogActions";
+import DialogContent from "@mui/material/DialogContent";
+import DialogTitle from "@mui/material/DialogTitle";
 
 import {
     deleteProtocolPhoto,
@@ -121,6 +125,7 @@ function ProtocolInspectionPhotos({
     const [deletingId, setDeletingId] = useState(null);
     const [error, setError] = useState("");
     const [lostCapture, setLostCapture] = useState(null);
+    const [viewingPhoto, setViewingPhoto] = useState(null);
 
     const sectionRef = useRef(null);
     const fileInputRefs = useRef({});
@@ -306,11 +311,25 @@ function ProtocolInspectionPhotos({
                         <Grid item xs={12} sm={6} md={4} key={slot.photo_type}>
                             <Card variant="outlined" sx={{ height: "100%", display: "flex", flexDirection: "column" }}>
                                 {photo?.file_url ? (
-                                    <ProtocolPhotoImage
-                                        key={photo.file_url}
-                                        fileUrl={photo.file_url}
-                                        alt={slot.title}
-                                    />
+                                    <Box
+                                        role="button"
+                                        tabIndex={0}
+                                        aria-label={`Увеличить фото: ${slot.title}`}
+                                        onClick={() => setViewingPhoto({fileUrl: photo.file_url, title: slot.title})}
+                                        onKeyDown={(event) => {
+                                            if (event.key === "Enter" || event.key === " ") {
+                                                event.preventDefault();
+                                                setViewingPhoto({fileUrl: photo.file_url, title: slot.title});
+                                            }
+                                        }}
+                                        sx={{cursor: "zoom-in"}}
+                                    >
+                                        <ProtocolPhotoImage
+                                            key={photo.file_url}
+                                            fileUrl={photo.file_url}
+                                            alt={slot.title}
+                                        />
+                                    </Box>
                                 ) : (
                                     <Box
                                         sx={{
@@ -421,6 +440,30 @@ function ProtocolInspectionPhotos({
                     );
                 })}
             </Grid>
+            <Dialog
+                open={Boolean(viewingPhoto)}
+                onClose={() => setViewingPhoto(null)}
+                maxWidth="lg"
+                fullWidth
+                PaperProps={{sx: {borderRadius: 0, border: "2px solid #000", boxShadow: "none"}}}
+            >
+                <DialogTitle>{viewingPhoto?.title}</DialogTitle>
+                <DialogContent>
+                    {viewingPhoto && (
+                        <ProtocolPhotoImage
+                            key={viewingPhoto.fileUrl}
+                            fileUrl={viewingPhoto.fileUrl}
+                            alt={viewingPhoto.title}
+                            sx={{height: "70vh", borderBottom: "none"}}
+                        />
+                    )}
+                </DialogContent>
+                <DialogActions>
+                    <Button variant="outlined" onClick={() => setViewingPhoto(null)}>
+                        Закрыть
+                    </Button>
+                </DialogActions>
+            </Dialog>
         </Paper>
     );
 }

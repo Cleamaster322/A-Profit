@@ -40,6 +40,7 @@ from .numeric_validation import (
     validate_numeric_ranges,
     tire_depth_rule,
 )
+from .services.protocol_docx.calculations import calc_gas_sample_volume_l_per_h
 
 
 # =========================
@@ -530,6 +531,25 @@ class ProtocolMeasurementSerializer(
         protocol = attrs.get("protocol")
         if protocol is None and self.instance is not None:
             protocol = self.instance.protocol
+
+        fuel_type = attrs.get("fuel_type", getattr(self.instance, "fuel_type", None))
+        if fuel_type in {"petrol", "hybrid_petrol"}:
+            gas_sample_volume = calc_gas_sample_volume_l_per_h({
+                "exhaust_pipe_diameter_mm": attrs.get(
+                    "exhaust_pipe_diameter_mm",
+                    getattr(self.instance, "exhaust_pipe_diameter_mm", None),
+                ),
+                "exhaust_air_flow_speed_ms": attrs.get(
+                    "exhaust_air_flow_speed_ms",
+                    getattr(self.instance, "exhaust_air_flow_speed_ms", None),
+                ),
+            })
+            if gas_sample_volume is not None and gas_sample_volume < Decimal("60"):
+                raise serializers.ValidationError({
+                    "exhaust_air_flow_speed_ms": (
+                        "Расчетный объем анализируемой смеси должен быть не менее 60 л/ч."
+                    )
+                })
 
         drom_mass = attrs.get(
             "vehicle_weight_kg",

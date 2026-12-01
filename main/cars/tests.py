@@ -16,6 +16,8 @@ from django.contrib.auth.models import Group, User
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
+from django.core.signals import request_finished
+from django.db import close_old_connections
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 from docx import Document
@@ -112,6 +114,15 @@ from .services.protocol_docx.placeholder_aliases import (
 	add_protocol_placeholder_aliases,
 	load_placeholder_aliases,
 )
+
+
+def close_file_response(response):
+	# close() шлёт request_finished и закрывает соединение с БД внутри транзакции теста.
+	request_finished.disconnect(close_old_connections)
+	try:
+		response.close()
+	finally:
+		request_finished.connect(close_old_connections)
 
 
 class ProtocolWorkflowTests(TestCase):
@@ -1081,7 +1092,7 @@ class ProtocolFileStorageTests(TestCase):
 		photo = ProtocolPhoto.objects.get(protocol=self.protocol)
 		file_response = self.client.get(f"/cars/protocol-photos/{photo.id}/file/")
 		self.assertEqual(file_response.status_code, 200)
-		file_response.close()
+		close_file_response(file_response)
 
 	def test_vin_change_keeps_old_folder_when_target_exists(self):
 		self.make_protocol_file(self.in_progress)
@@ -1199,7 +1210,7 @@ class ProtocolFileStorageTests(TestCase):
 		self.assertEqual(file_response.status_code, 200)
 		self.assertEqual(file_response["Content-Type"], "image/jpeg")
 		self.assertEqual(b"".join(file_response.streaming_content), b"jpeg-bytes")
-		file_response.close()
+		close_file_response(file_response)
 
 	def test_photo_file_is_protected_from_foreign_measurer(self):
 		photo_id = self.upload_photo().data["id"]
@@ -1342,7 +1353,7 @@ class ProtocolFileStorageTests(TestCase):
 		file_response = self.client.get(f"/cars/protocol-photos/{photo_id}/file/")
 		self.assertEqual(file_response.status_code, 200)
 		# Открытый файл на Windows не даст перенести папку.
-		file_response.close()
+		close_file_response(file_response)
 
 		self.assertEqual(self.post(f"/cars/protocols/{self.protocol.id}/return-to-draft/").status_code, 200)
 
@@ -1411,7 +1422,9 @@ class ProtocolFileStorageTests(TestCase):
 		unrelated.parent.mkdir(parents=True)
 		unrelated.write_bytes(b"keep")
 
-		clear_protocol_data()
+		# ALTER TABLE в MySQL делает неявный commit и ломает изоляцию TestCase.
+		with patch("cars.admin.connection"):
+			clear_protocol_data()
 
 		self.assertFalse((self.in_progress / self.folder).exists())
 		self.assertTrue(unrelated.exists())
@@ -1477,12 +1490,25 @@ class ProtocolFileStorageTests(TestCase):
 		self.assertTrue(sheet["B1"].value.startswith("Лист оценки неопределенности к протоколу № 00001"))
 
 	def test_tech_record_table_puts_values_in_column_d(self):
+		def row_of(sheet, text):
+			for row in sheet.iter_rows():
+				for cell in row:
+					if cell.value == text:
+						return cell.row
+			return None
+
+		def texts(sheet):
+			return [str(cell.value) for row in sheet.iter_rows() for cell in row if cell.value is not None]
+
 		protocol = SimpleNamespace(
 			measurement=SimpleNamespace(
 				fuel_type="diesel",
 				mileage_km=Decimal("50000"),
 				**{f"light_absorption_{index}": Decimal("1.18") for index in range(1, 6)},
 				light_absorption_6=None,
+				exhaust_pipe_diameter_mm=Decimal("46.8"),
+				exhaust_air_flow_speed_ms=Decimal("3"),
+				emblems_protrusion_mm=Decimal("12.5"),
 			),
 			brake=SimpleNamespace(
 				service_brake_front_left_kn=Decimal("2.455"),
@@ -1491,34 +1517,67 @@ class ProtocolFileStorageTests(TestCase):
 				service_brake_rear_right_kn=Decimal("1.1"),
 				parking_brake_left_kn=Decimal("0.9"),
 				parking_brake_right_kn=None,
+				service_brake_type="disc_drum",
 			),
 			light=SimpleNamespace(),
 		)
 		template = Path(__file__).parent / "templates" / "tech_record_table_template.xlsx"
+
+		# Дизель: дымность есть, блока объема смеси для газоанализатора нет.
 		diesel_path = self.temp / "diesel.xlsx"
 		render_tech_record_table(template, diesel_path, protocol)
-		sheet = load_workbook(diesel_path).active
+		diesel = load_workbook(diesel_path).active
+		self.assertEqual(diesel["C1"].value, "Левое переднее колесо ___ кН")
+		self.assertEqual(diesel["D1"].value, 2.46)
+		self.assertEqual(diesel["D6"].value, "-")
+		self.assertEqual(diesel[f"D{row_of(diesel, 'Замер 1 ___ м-1')}"].value, 1.18)
+		self.assertEqual(diesel[f"D{row_of(diesel, 'Замер 6 ___ м-1')}"].value, "-")
+		self.assertFalse(any("Объем" in text or "Диаметр" in text for text in texts(diesel)))
+		emblems_label = "Выступание над поверхностью (максимальное значение) _____ мм"
+		emblems_row = row_of(diesel, emblems_label)
+		self.assertEqual(diesel[f"D{emblems_row}"].value, 12.5)
+		self.assertIn(f"B{emblems_row}:C{emblems_row}", {str(merged) for merged in diesel.merged_cells.ranges})
+		disc_disc_row = row_of(diesel, "Диск/диск")
+		self.assertFalse(diesel[f"D{disc_disc_row}"].value)
+		self.assertEqual(diesel[f"D{disc_disc_row + 1}"].value, "✓")
+		self.assertIn(f"A{disc_disc_row}:A{disc_disc_row + 1}", {str(merged) for merged in diesel.merged_cells.ranges})
 
-		self.assertEqual(sheet["C1"].value, "Левое переднее колесо ___ кН")
-		self.assertEqual(sheet["D1"].value, 2.46)
-		self.assertEqual(sheet["D6"].value, "-")
-		self.assertEqual(sheet["D7"].value, 1.18)
-		self.assertEqual(sheet["D12"].value, "-")
-
-		# Бензин: п. А.21.8 не применяется — строк дымности в бланке нет.
+		# Бензин: п. А.21.8 не применяется — строк дымности нет; объем смеси считается (пример из вкладки «Расчет объема»).
 		protocol.measurement.fuel_type = "petrol"
+		protocol.measurement.emblems_protrusion_mm = None
+		protocol.brake.service_brake_type = "disc_disc"
 		petrol_path = self.temp / "petrol.xlsx"
 		render_tech_record_table(template, petrol_path, protocol)
 		petrol = load_workbook(petrol_path).active
-		texts = [str(cell.value) for row in petrol.iter_rows() for cell in row if cell.value is not None]
-		self.assertFalse(any("Дымность" in text or "Замер" in text for text in texts))
+		self.assertFalse(any("Дымность" in text or "Замер" in text for text in texts(petrol)))
 		self.assertEqual(petrol["D6"].value, "-")
-		self.assertTrue(all(merged.max_row <= 6 for merged in petrol.merged_cells.ranges))
+		diameter_row = row_of(petrol, "Диаметр выхлопной трубы _____ мм")
+		self.assertEqual(petrol[f"D{diameter_row}"].value, 46.8)
+		self.assertEqual(petrol[f"D{diameter_row + 1}"].value, 3)
+		self.assertEqual(petrol[f"D{diameter_row + 2}"].value, 18569)
+		merged = {str(cell_range) for cell_range in petrol.merged_cells.ranges}
+		self.assertIn(f"A{diameter_row}:A{diameter_row + 2}", merged)
+		self.assertEqual(petrol[f"D{row_of(petrol, emblems_label)}"].value, "-")
+		disc_disc_row = row_of(petrol, "Диск/диск")
+		self.assertEqual(petrol[f"D{disc_disc_row}"].value, "✓")
+		self.assertFalse(petrol[f"D{disc_disc_row + 1}"].value)
+		# Объединенные ячейки не залезают в удаленные строки и не пересекаются.
+		self.assertTrue(all(cell_range.max_row <= petrol.max_row for cell_range in petrol.merged_cells.ranges))
+
+		# Электро: ни дымности, ни объема смеси.
+		protocol.measurement.fuel_type = "electric"
+		electric_path = self.temp / "electric.xlsx"
+		render_tech_record_table(template, electric_path, protocol)
+		electric = load_workbook(electric_path).active
+		self.assertFalse(any("Замер" in text or "Диаметр" in text for text in texts(electric)))
+		self.assertIsNotNone(row_of(electric, "Эмблемы, декоративные объекты"))
 
 	def test_generate_requires_verification_on_sample_date_except_admin(self):
 		templates_dir = self.temp / "templates"
 		templates_dir.mkdir()
 		self.make_document_templates(templates_dir)
+		EquipmentVerification.objects.all().delete()
+		Equipment.objects.all().delete()
 		equipment = Equipment.objects.create(code="СИ035", name="Рулетка RGK R-5", kind="si", sort_order=1)
 		# Поверка начинается после даты отбора — на дату отбора действующей нет.
 		EquipmentVerification.objects.create(
@@ -1562,6 +1621,8 @@ class ProtocolFileStorageTests(TestCase):
 		self.make_document_templates(templates_dir)
 		today = timezone.localdate()
 		Protocol.objects.filter(pk=self.protocol.pk).update(protocol_date=today)
+		EquipmentVerification.objects.all().delete()
+		Equipment.objects.all().delete()
 		equipment = Equipment.objects.create(code="СИ028", name="ФП 12", kind="si", sort_order=1)
 		old = EquipmentVerification.objects.create(
 			equipment=equipment, number="OLD-1", start_date=today - timedelta(days=100), months=12,
@@ -1592,6 +1653,8 @@ class ProtocolFileStorageTests(TestCase):
 
 	def test_verification_check_lists_missing_equipment(self):
 		Protocol.objects.filter(pk=self.protocol.pk).update(protocol_date=date(2026, 10, 23))
+		EquipmentVerification.objects.all().delete()
+		Equipment.objects.all().delete()
 		equipment = Equipment.objects.create(code="СИ035", name="Рулетка RGK R-5", kind="si", sort_order=1)
 		EquipmentVerification.objects.create(
 			equipment=equipment, number="R-5", start_date=date(2026, 10, 29), months=12,
@@ -1744,6 +1807,9 @@ class ProtocolFileStorageTests(TestCase):
 class EquipmentVerificationTests(TestCase):
 	def setUp(self):
 		self.client = APIClient()
+		# Миграция 0027 уже загружает оборудование и поверки — тесты работают с чистым набором.
+		EquipmentVerification.objects.all().delete()
+		Equipment.objects.all().delete()
 		self.equipment = Equipment.objects.create(
 			code="СИ028", name="Течеискатель-сигнализатор ФП 12", kind="si", sort_order=1,
 		)
@@ -2247,6 +2313,40 @@ class EvaluationSheetTests(SimpleTestCase):
 		self.assertEqual(context["ev_brake_difference_axle1_x"], 6.0)
 		self.assertEqual(context["ev_brake_difference_axle2_x"], 5.0)
 
+	def test_split_bumper_and_protrusion_measurements_have_independent_rows(self):
+		protocol = self.make_protocol()
+		for position, value in zip(
+			("front_right", "front_left", "rear_right", "rear_left"),
+			("5", "15", "2", "20"),
+		):
+			setattr(
+				protocol.measurement,
+				f"bumper_to_body_distance_{position}_mm",
+				Decimal(value),
+			)
+		for position, value in zip(
+			("front_left", "front_right", "rear_left", "rear_right", "trunk"),
+			("11", "12", "13", "14", "15"),
+		):
+			setattr(
+				protocol.measurement,
+				f"protruding_elements_{position}_mm",
+				Decimal(value),
+			)
+
+		context = build_evaluation_context(protocol)
+
+		self.assertEqual(context["ev_bumper_distance_front_right_x"], 5.0)
+		self.assertEqual(context["ev_bumper_distance_front_right_u"], 0.13)
+		self.assertEqual(context["ev_bumper_distance_rear_left_x"], 20.0)
+		self.assertEqual(context["ev_bumper_distance_rear_left_error"], "±0,2 мм")
+		for position, value in zip(
+			("front_left", "front_right", "rear_left", "rear_right", "trunk"),
+			(11.0, 12.0, 13.0, 14.0, 15.0),
+		):
+			with self.subTest(position=position):
+				self.assertEqual(context[f"ev_protrusion_{position}_x"], value)
+
 	def test_eco_rows_follow_protocol_mileage_rule(self):
 		protocol = self.make_protocol()
 		protocol.measurement.mileage_km = Decimal("2000")
@@ -2510,15 +2610,31 @@ class ProtocolApplicabilityTests(SimpleTestCase):
 			"не применяется (ТС оборудовано электронным (кнопочным) органом управления "
 			"стояночной тормозной системы)",
 		)
+		self.assertEqual(
+			electric["a_5_1_4_3_status"],
+			"не применяется (ТС оборудовано электронным (кнопочным) органом управления "
+			"стояночной тормозной системы)",
+		)
 		self.assertEqual(electric["a_5_1_5_conclusion"], "-")
 
 		hand = build_parking_control_force_values(
 			SimpleNamespace(parking_brake_type="mechanical_hand", parking_brake_control_force_n=Decimal("68"))
 		)
+		self.assertEqual(hand["a_5_1_4_3_status"], "соответствует")
 		self.assertEqual(hand["a_5_1_5_status"], "68,00 Н")
 		self.assertTrue(hand["a_5_1_5_conclusion"].startswith("Соответствует требованиям\nТР ТС 018/2011"))
 		self.assertTrue(hand["a_5_1_5_conclusion"].endswith("68,00 Н ± 3,27 Н"))
 
+		unknown = build_parking_control_force_values(
+			SimpleNamespace(parking_brake_type=None, parking_brake_control_force_n=None)
+		)
+		self.assertEqual(unknown["a_5_1_4_3_status"], "-")
+		self.assertEqual(unknown["a_5_1_4_3_conclusion"], "-")
+		self.assertEqual(electric["a_5_1_4_3_conclusion"], "-")
+		self.assertEqual(
+			hand["a_5_1_4_3_conclusion"],
+			"Соответствует требованиям\nТР ТС 018/2011\nПриложение №8 п.1.8.3",
+		)
 	def test_roof_fields_drive_a18_4_2_and_a18_4_4_only(self):
 		not_applicable = {
 			"applicable_18_4_2": "не применяется (на ТС отсутствуют выступающие элементы крыши из жесткого материала)",
@@ -3294,12 +3410,34 @@ class ProtocolNumericRangeTests(SimpleTestCase):
 		cases = (
 			(ProtocolTestConditionSerializer, {"ambient_temperature_c": "19", "relative_humidity_pct": "66", "atmospheric_pressure_kpa": "93"}),
 			(ProtocolMeasurementSerializer, {"axle1_load_kg": "0", "axle2_load_kg": "3500", "co_min_pct": "0.29", "glass_transparency_right_pct": "72"}),
+			(ProtocolMeasurementSerializer, {
+				"bumper_to_body_distance_front_right_mm": "20",
+				"bumper_to_body_distance_front_left_mm": "20",
+				"bumper_to_body_distance_rear_right_mm": "20",
+				"bumper_to_body_distance_rear_left_mm": "20",
+			}),
 			(ProtocolLightSerializer, {"left_34v_cd": "100", "right_34v_cd": "642", "left_high_beam_cd": "5000", "fog_light_lower_point_mm": "251"}),
 		)
 		for serializer_class, data in cases:
 			with self.subTest(data=data):
 				serializer = serializer_class(data=data, partial=True)
 				self.assertTrue(serializer.is_valid(), serializer.errors)
+
+	def test_bumper_to_body_measurements_reject_values_above_20_mm(self):
+		field_names = (
+			"bumper_to_body_distance_front_right_mm",
+			"bumper_to_body_distance_front_left_mm",
+			"bumper_to_body_distance_rear_right_mm",
+			"bumper_to_body_distance_rear_left_mm",
+		)
+		for field_name in field_names:
+			with self.subTest(field_name=field_name):
+				serializer = ProtocolMeasurementSerializer(
+					data={field_name: "20.01"},
+					partial=True,
+				)
+				self.assertFalse(serializer.is_valid())
+				self.assertIn(field_name, serializer.errors)
 
 	def test_static_protocol_fields_are_not_range_checked(self):
 		# В протоколе эти данные статичны — проверок по ним нет.

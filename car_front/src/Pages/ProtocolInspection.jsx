@@ -15,6 +15,7 @@ import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import Alert from "@mui/material/Alert";
 import Chip from "@mui/material/Chip";
+import CircularProgress from "@mui/material/CircularProgress";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
@@ -259,12 +260,22 @@ const initialForm = {
 
     bumper_ends_bent_to_body: "",
     bumper_to_body_distance_mm: "",
+    bumper_to_body_distance_front_right_mm: "",
+    bumper_to_body_distance_front_left_mm: "",
+    bumper_to_body_distance_rear_right_mm: "",
+    bumper_to_body_distance_rear_left_mm: "",
     opening_roof_present: "",
     roof_protruding_elements_present: "",
     roof_rails_ribs_present: "",
     fuel_leak_prevention_measure: "",
     protruding_elements_doors_mm: "",
+    protruding_elements_front_left_mm: "",
+    protruding_elements_front_right_mm: "",
+    protruding_elements_rear_left_mm: "",
+    protruding_elements_rear_right_mm: "",
+    protruding_elements_trunk_mm: "",
     protruding_elements_other_mm: "",
+    emblems_protrusion_mm: "",
     glass_transparency_right_pct: "",
     glass_transparency_left_pct: "",
     glass_transparency_windshield_pct: "",
@@ -273,6 +284,8 @@ const initialForm = {
     actual_speed_kmh: "",
     exhaust_noise_constant_db: "",
     exhaust_noise_deceleration_db: "",
+    exhaust_pipe_diameter_mm: "",
+    exhaust_air_flow_speed_ms: "",
     co_min_pct: "",
     co_max_pct: "",
     light_absorption_1: "",
@@ -573,9 +586,19 @@ const MEASUREMENT_DASH_FIELDS = [
     {formField: "tire_depth_rr_mm", apiField: "tire_depth_rr_mm"},
 
     {formField: "bumper_to_body_distance_mm", apiField: "bumper_to_body_distance_mm"},
+    {formField: "bumper_to_body_distance_front_right_mm", apiField: "bumper_to_body_distance_front_right_mm"},
+    {formField: "bumper_to_body_distance_front_left_mm", apiField: "bumper_to_body_distance_front_left_mm"},
+    {formField: "bumper_to_body_distance_rear_right_mm", apiField: "bumper_to_body_distance_rear_right_mm"},
+    {formField: "bumper_to_body_distance_rear_left_mm", apiField: "bumper_to_body_distance_rear_left_mm"},
     {formField: "fuel_leak_prevention_measure", apiField: "fuel_tank_leak_protection_measure"},
     {formField: "protruding_elements_doors_mm", apiField: "protruding_elements_doors_mm"},
+    {formField: "protruding_elements_front_left_mm", apiField: "protruding_elements_front_left_mm"},
+    {formField: "protruding_elements_front_right_mm", apiField: "protruding_elements_front_right_mm"},
+    {formField: "protruding_elements_rear_left_mm", apiField: "protruding_elements_rear_left_mm"},
+    {formField: "protruding_elements_rear_right_mm", apiField: "protruding_elements_rear_right_mm"},
+    {formField: "protruding_elements_trunk_mm", apiField: "protruding_elements_trunk_mm"},
     {formField: "protruding_elements_other_mm", apiField: "protruding_elements_other_mm"},
+    {formField: "emblems_protrusion_mm", apiField: "emblems_protrusion_mm"},
 
     {formField: "glass_transparency_right_pct", apiField: "glass_transparency_right_pct"},
     {formField: "glass_transparency_left_pct", apiField: "glass_transparency_left_pct"},
@@ -587,6 +610,8 @@ const MEASUREMENT_DASH_FIELDS = [
 
     {formField: "exhaust_noise_constant_db", apiField: "exhaust_noise_constant_db"},
     {formField: "exhaust_noise_deceleration_db", apiField: "exhaust_noise_deceleration_db"},
+    {formField: "exhaust_pipe_diameter_mm", apiField: "exhaust_pipe_diameter_mm"},
+    {formField: "exhaust_air_flow_speed_ms", apiField: "exhaust_air_flow_speed_ms"},
     {formField: "co_min_pct", apiField: "co_min_pct"},
     {formField: "co_max_pct", apiField: "co_max_pct"},
 
@@ -715,13 +740,23 @@ const MEASUREMENT_MISC_FIELDS = [
     "tire_depth_rr_mm",
     "bumper_bends_to_body",
     "bumper_to_body_distance_mm",
+    "bumper_to_body_distance_front_right_mm",
+    "bumper_to_body_distance_front_left_mm",
+    "bumper_to_body_distance_rear_right_mm",
+    "bumper_to_body_distance_rear_left_mm",
     "opening_roof_present",
     "roof_protruding_elements_present",
     "roof_rails_ribs_present",
     "pneumatic_suspension_present",
     "fuel_tank_leak_protection_measure",
     "protruding_elements_doors_mm",
+    "protruding_elements_front_left_mm",
+    "protruding_elements_front_right_mm",
+    "protruding_elements_rear_left_mm",
+    "protruding_elements_rear_right_mm",
+    "protruding_elements_trunk_mm",
     "protruding_elements_other_mm",
+    "emblems_protrusion_mm",
     "glass_transparency_right_pct",
     "glass_transparency_left_pct",
     "glass_transparency_windshield_pct",
@@ -730,6 +765,8 @@ const MEASUREMENT_MISC_FIELDS = [
     "actual_speed_kmh",
     "exhaust_noise_constant_db",
     "exhaust_noise_deceleration_db",
+    "exhaust_pipe_diameter_mm",
+    "exhaust_air_flow_speed_ms",
     "co_min_pct",
     "co_max_pct",
     "light_absorption_1",
@@ -808,8 +845,18 @@ const MEASUREMENT_NUMERIC_FIELDS = [
     "tire_depth_rr_mm",
 
     "bumper_to_body_distance_mm",
+    "bumper_to_body_distance_front_right_mm",
+    "bumper_to_body_distance_front_left_mm",
+    "bumper_to_body_distance_rear_right_mm",
+    "bumper_to_body_distance_rear_left_mm",
     "protruding_elements_doors_mm",
+    "protruding_elements_front_left_mm",
+    "protruding_elements_front_right_mm",
+    "protruding_elements_rear_left_mm",
+    "protruding_elements_rear_right_mm",
+    "protruding_elements_trunk_mm",
     "protruding_elements_other_mm",
+    "emblems_protrusion_mm",
 
     "glass_transparency_right_pct",
     "glass_transparency_left_pct",
@@ -821,6 +868,8 @@ const MEASUREMENT_NUMERIC_FIELDS = [
 
     "exhaust_noise_constant_db",
     "exhaust_noise_deceleration_db",
+    "exhaust_pipe_diameter_mm",
+    "exhaust_air_flow_speed_ms",
 
     "co_min_pct",
     "co_max_pct",
@@ -1096,12 +1145,22 @@ function mapProtocolToForm(data) {
         tire_depth_rr_mm: toFormValue(measurement.tire_depth_rr_mm, measurementDashFields, "tire_depth_rr_mm"),
         bumper_ends_bent_to_body: booleanToSelect(measurement.bumper_bends_to_body),
         bumper_to_body_distance_mm: toFormValue(measurement.bumper_to_body_distance_mm, measurementDashFields, "bumper_to_body_distance_mm"),
+        bumper_to_body_distance_front_right_mm: toFormValue(measurement.bumper_to_body_distance_front_right_mm, measurementDashFields, "bumper_to_body_distance_front_right_mm"),
+        bumper_to_body_distance_front_left_mm: toFormValue(measurement.bumper_to_body_distance_front_left_mm, measurementDashFields, "bumper_to_body_distance_front_left_mm"),
+        bumper_to_body_distance_rear_right_mm: toFormValue(measurement.bumper_to_body_distance_rear_right_mm, measurementDashFields, "bumper_to_body_distance_rear_right_mm"),
+        bumper_to_body_distance_rear_left_mm: toFormValue(measurement.bumper_to_body_distance_rear_left_mm, measurementDashFields, "bumper_to_body_distance_rear_left_mm"),
         opening_roof_present: booleanToSelect(measurement.opening_roof_present),
         roof_protruding_elements_present: booleanToSelect(measurement.roof_protruding_elements_present),
         roof_rails_ribs_present: booleanToSelect(measurement.roof_rails_ribs_present),
         fuel_leak_prevention_measure: toFormValue(measurement.fuel_tank_leak_protection_measure, measurementDashFields, "fuel_tank_leak_protection_measure"),
         protruding_elements_doors_mm: toFormValue(measurement.protruding_elements_doors_mm, measurementDashFields, "protruding_elements_doors_mm"),
+        protruding_elements_front_left_mm: toFormValue(measurement.protruding_elements_front_left_mm, measurementDashFields, "protruding_elements_front_left_mm"),
+        protruding_elements_front_right_mm: toFormValue(measurement.protruding_elements_front_right_mm, measurementDashFields, "protruding_elements_front_right_mm"),
+        protruding_elements_rear_left_mm: toFormValue(measurement.protruding_elements_rear_left_mm, measurementDashFields, "protruding_elements_rear_left_mm"),
+        protruding_elements_rear_right_mm: toFormValue(measurement.protruding_elements_rear_right_mm, measurementDashFields, "protruding_elements_rear_right_mm"),
+        protruding_elements_trunk_mm: toFormValue(measurement.protruding_elements_trunk_mm, measurementDashFields, "protruding_elements_trunk_mm"),
         protruding_elements_other_mm: toFormValue(measurement.protruding_elements_other_mm, measurementDashFields, "protruding_elements_other_mm"),
+        emblems_protrusion_mm: toFormValue(measurement.emblems_protrusion_mm, measurementDashFields, "emblems_protrusion_mm"),
         glass_transparency_right_pct: toFormValue(measurement.glass_transparency_right_pct, measurementDashFields, "glass_transparency_right_pct"),
         glass_transparency_left_pct: toFormValue(measurement.glass_transparency_left_pct, measurementDashFields, "glass_transparency_left_pct"),
         glass_transparency_windshield_pct: toFormValue(measurement.glass_transparency_windshield_pct, measurementDashFields, "glass_transparency_windshield_pct"),
@@ -1112,6 +1171,8 @@ function mapProtocolToForm(data) {
         actual_speed_kmh: calculateMeasuredSpeedKmh(measurement.speed_by_speedometer_kmh),
         exhaust_noise_constant_db: toFormValue(measurement.exhaust_noise_constant_db, measurementDashFields, "exhaust_noise_constant_db"),
         exhaust_noise_deceleration_db: toFormValue(measurement.exhaust_noise_deceleration_db, measurementDashFields, "exhaust_noise_deceleration_db"),
+        exhaust_pipe_diameter_mm: toFormValue(measurement.exhaust_pipe_diameter_mm, measurementDashFields, "exhaust_pipe_diameter_mm"),
+        exhaust_air_flow_speed_ms: toFormValue(measurement.exhaust_air_flow_speed_ms, measurementDashFields, "exhaust_air_flow_speed_ms"),
         co_min_pct: toFormValue(measurement.co_min_pct, measurementDashFields, "co_min_pct"),
         co_max_pct: toFormValue(measurement.co_max_pct, measurementDashFields, "co_max_pct"),
         light_absorption_1: toFormValue(measurement.light_absorption_1, measurementDashFields, "light_absorption_1"),
@@ -1226,13 +1287,23 @@ function buildMeasurementPayload(form, dromMassKg = form.vehicle_weight_kg) {
 
         bumper_bends_to_body: stringToBooleanOrNull(form.bumper_ends_bent_to_body),
         bumper_to_body_distance_mm: emptyToNull(form.bumper_to_body_distance_mm),
+        bumper_to_body_distance_front_right_mm: emptyToNull(form.bumper_to_body_distance_front_right_mm),
+        bumper_to_body_distance_front_left_mm: emptyToNull(form.bumper_to_body_distance_front_left_mm),
+        bumper_to_body_distance_rear_right_mm: emptyToNull(form.bumper_to_body_distance_rear_right_mm),
+        bumper_to_body_distance_rear_left_mm: emptyToNull(form.bumper_to_body_distance_rear_left_mm),
         opening_roof_present: stringToBooleanOrNull(form.opening_roof_present),
         roof_protruding_elements_present: stringToBooleanOrNull(form.roof_protruding_elements_present),
         roof_rails_ribs_present: stringToBooleanOrNull(form.roof_rails_ribs_present),
         fuel_tank_leak_protection_measure: emptyToNull(form.fuel_leak_prevention_measure),
 
         protruding_elements_doors_mm: emptyToNull(form.protruding_elements_doors_mm),
+        protruding_elements_front_left_mm: emptyToNull(form.protruding_elements_front_left_mm),
+        protruding_elements_front_right_mm: emptyToNull(form.protruding_elements_front_right_mm),
+        protruding_elements_rear_left_mm: emptyToNull(form.protruding_elements_rear_left_mm),
+        protruding_elements_rear_right_mm: emptyToNull(form.protruding_elements_rear_right_mm),
+        protruding_elements_trunk_mm: emptyToNull(form.protruding_elements_trunk_mm),
         protruding_elements_other_mm: emptyToNull(form.protruding_elements_other_mm),
+        emblems_protrusion_mm: emptyToNull(form.emblems_protrusion_mm),
 
         glass_transparency_right_pct: emptyToNull(form.glass_transparency_right_pct),
         glass_transparency_left_pct: emptyToNull(form.glass_transparency_left_pct),
@@ -1244,6 +1315,8 @@ function buildMeasurementPayload(form, dromMassKg = form.vehicle_weight_kg) {
 
         exhaust_noise_constant_db: emptyToNull(form.exhaust_noise_constant_db),
         exhaust_noise_deceleration_db: emptyToNull(form.exhaust_noise_deceleration_db),
+        exhaust_pipe_diameter_mm: emptyToNull(form.exhaust_pipe_diameter_mm),
+        exhaust_air_flow_speed_ms: emptyToNull(form.exhaust_air_flow_speed_ms),
         co_min_pct: emptyToNull(form.co_min_pct),
         co_max_pct: emptyToNull(form.co_max_pct),
 
@@ -1414,6 +1487,7 @@ function ProtocolInspection({measurementMode = false}) {
 
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [generatingDocuments, setGeneratingDocuments] = useState(false);
     const [successMessage, setSuccessMessage] = useState("");
     const [errorMessage, setErrorMessage] = useState("");
     const [blockErrors, setBlockErrors] = useState({});
@@ -2189,17 +2263,19 @@ function ProtocolInspection({measurementMode = false}) {
             return;
         }
 
-        const saved = await handleSave({
-            showSuccessMessage: false,
-        });
-
-        if (!saved) {
-            return;
-        }
+        setGeneratingDocuments(true);
 
         try {
+            const saved = await handleSave({
+                showSuccessMessage: false,
+            });
+
+            if (!saved) {
+                return;
+            }
+
             setErrorMessage("");
-            setSuccessMessage("Данные сохранены, формируются документы...");
+            setSuccessMessage("");
 
             // Документы сохраняются только в папку протокола на сервере, в браузер не скачиваются.
             const response = await api.generateProtocolDocuments(currentProtocolId);
@@ -2217,6 +2293,8 @@ function ProtocolInspection({measurementMode = false}) {
             const data = error.response?.data;
             setSuccessMessage(data?.files?.length ? describeGeneratedDocuments(data) : "");
             setErrorMessage(getApiErrorMessage(error, "Не удалось сформировать документы"));
+        } finally {
+            setGeneratingDocuments(false);
         }
     };
 
@@ -2402,7 +2480,7 @@ function ProtocolInspection({measurementMode = false}) {
         },
         {
             key: "manufacture_year",
-            label: "Год выпуска",
+            label: "Модельный год выпуска",
             catalog: catalogConfiguration?.manufacture_year,
             measured: form.manufacture_year,
             formField: "manufacture_year",
@@ -2685,6 +2763,37 @@ function ProtocolInspection({measurementMode = false}) {
 
     return (
         <>
+            <Dialog
+                open={generatingDocuments}
+                BackdropProps={{
+                    sx: {
+                        bgcolor: "rgba(0, 0, 0, 0.35)",
+                        backdropFilter: "blur(4px)",
+                    },
+                }}
+                PaperProps={{
+                    sx: {
+                        borderRadius: 0,
+                        border: "2px solid black",
+                        boxShadow: "none",
+                    },
+                }}
+            >
+                <DialogContent
+                    sx={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 2.5,
+                        px: 4,
+                        py: 3,
+                    }}
+                >
+                    <CircularProgress size={36} thickness={4} sx={{color: "black"}} />
+                    <Typography sx={{fontWeight: 800}}>
+                        Формируются документы...
+                    </Typography>
+                </DialogContent>
+            </Dialog>
             <Dialog
                 open={dataReviewOpen && Boolean(catalogConfiguration)}
                 onClose={() => setDataReviewOpen(false)}

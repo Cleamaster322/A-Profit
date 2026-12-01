@@ -94,7 +94,7 @@ function ProtocolInspectionVehicle({
                     form,
                     handleChange,
                     textFieldSx,
-                    label: "Год выпуска",
+                    label: "Модельный год выпуска",
                     name: "manufacture_year",
                     md: 4,
                     placeholder: "2023",

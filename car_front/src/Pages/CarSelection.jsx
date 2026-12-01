@@ -868,7 +868,7 @@ function CarSelection() {
                                 }}
                             >
                                 <TextField
-                                    label="Год выпуска"
+                                    label="Модельный год выпуска"
                                     value={configurationFilters.manufacture_year}
                                     onChange={(e) =>
                                         handleConfigurationFilterChange(

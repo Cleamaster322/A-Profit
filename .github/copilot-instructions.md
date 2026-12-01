@@ -1,22 +1,72 @@
-# WebDZ project instructions
+# A-Profit — инструкции для Copilot
 
-## Project structure
+## Рабочие правила
 
-- `main/` contains the Django backend and API.
-- `car_front/` contains the React/Vite frontend.
-- `parser/` contains Python data parsers and database utilities.
-- `Бэкап/` contains database backup files. Do not modify these files unless explicitly requested.
+- Отвечай пользователю по-русски. Комментарии в коде, тексты интерфейса и TODO пиши по-русски, следуя языку и стилю соседнего кода.
+- Перед изменением файлов сначала опиши план с файлами и ожидаемыми правками, затем дождись подтверждения пользователя.
+- Делай точечные изменения, сохраняй существующие API и соглашения. Не затрагивай несвязанные файлы и чужие незакоммиченные правки.
+- Для узких запросов (например, поменять или добавить кнопку) изучай только компонент и непосредственные зависимости, которые нужны для корректной правки; не проводи широкий аудит проекта без необходимости. Запускай минимальные проверки, напрямую относящиеся к изменению, а полный набор тестов — только если этого требуют масштаб, риски или результаты целевой проверки.
+- Перед новой реализацией ищи существующие helpers и аналогичные решения. При изменении поведения добавляй или корректируй узкие тесты.
+- Не добавляй секреты, `.env`, сгенерированные документы или пользовательские данные в коммиты.
+- `Бэкап/` содержит резервные копии базы: не изменяй его без прямого запроса.
+- `TODO.md` — актуальный список задач; завершенные пункты удаляются, история остается в Git.
 
-## Development rules
+## Структура и среда
 
-- Keep changes focused on the requested task.
-- Preserve existing APIs and project conventions unless a change is required.
-- Do not commit secrets, local environment files, or generated data.
-- Prefer existing helpers and patterns over introducing new abstractions.
-- Add or update focused tests when behavior changes.
+- `main/` — Django 5.2 + DRF; проект `main/main`, приложение `main/cars`; база данных — MySQL, SQLite fallback отсутствует.
+- `car_front/` — React 19, Vite и Material UI.
+- `parser/` — отдельный Selenium-парсер drom.ru, который напрямую заполняет каталог MySQL и использует свой `.env`.
+- `venv/` — Python virtualenv в корне. Для Django нужен корневой `.env` на основе `.env.example`; `MYSQL_PASSWORD` обязателен.
+- Проект и его пути развёртывания рассчитаны на Windows. Не изменяй `Бэкап/`, локальные окружения, временные файлы и сгенерированные документы без необходимости.
 
-## Validation
+## Backend
 
-- For frontend changes, run the relevant checks from `car_front/`.
-- For backend or parser changes, use the Python virtual environment and run the relevant Django checks or tests.
-- Report any validation that could not be run and explain why.
+- Основные function-based views и API находятся в `main/cars/views.py`, маршруты — в `main/cars/urls.py`.
+- Каждый endpoint конкретного протокола должен соблюдать `protocol_access_required(...)` и существующие проверки роли/владения.
+- `Protocol` — корневая модель; измерения, тормоза, свет и другие разделы хранятся в связанных моделях. Каталог: `Brand → Model → Generation → Configuration → CarData`.
+- Жизненный цикл протокола: `measurement → operator → review → approved | cancelled`, с `revision` для возврата на доработку. Переходы выполняются выделенными endpoints, а не произвольным обновлением `status`.
+- Блокировки редактирования используют `locked_by`/`locked_at`, heartbeat и таймаут. Сохраняй действующий протокол блокировки и его проверки при изменении UI/API.
+- REST API использует SimpleJWT; формат ошибок — `{detail, code, errors}`. Проверки числовых диапазонов в `numeric_validation.py` должны соответствовать frontend-проверкам `numericRangeValidation.js`.
+- Channels и WebSocket уведомляют об изменении протоколов; сохраняй существующие middleware и способ передачи JWT.
+- Миграции приложения находятся в `main/cars/migrations/`. Меняя поля моделей, добавляй миграцию; при изменении API проверь сериализаторы, views и frontend mapping.
+- `ProtocolMeasurement` содержит, в частности, замеры выступания эмблем/декоративных элементов и входные данные объема анализируемой смеси для газоанализатора. Расчеты и форматирование должны оставаться согласованными между формой, API и документами.
+
+## Документы и файловое хранилище
+
+- Общий генератор — `main/cars/services/protocol_docx_generator.py`. «Сформировать» создает до трех DOCX (протокол, заявка, техзапись) и двух XLSX (лист оценки, таблица для техзаписи); отсутствующий дополнительный шаблон пропускается.
+- DOCX рендерится собственным рендерером на базе `python-docx` (`services/protocol_docx/renderer.py`), а не `docxtpl`. XLSX использует `services/xlsx_renderer.py` и `openpyxl`.
+- При изменении плейсхолдеров согласованно обновляй сбор контекста, aliases и соответствующий шаблон. Учитывай условные строки таблиц и тесты рендерера.
+- Подсчет страниц протокола выполняет Microsoft Word через COM; PDF preview использует LibreOffice. Эти системные зависимости могут ограничить проверки в CI или локальной среде.
+- Файлы лежат в папке протокола в одном из корней «В работе»/«Завершённые»; пути настраиваются через `ProtocolStorageSettings`. `ProtocolPhoto.file_path` относителен к папке протокола. Сохраняй правила переноса, переименования и защищенной выдачи фото.
+- Фиксированный набор фотослотов описан в `main/cars/photo_slots.py`; проверяй его согласованность с frontend и DOCX.
+- Проверки поверок и уведомления Telegram реализованы в `services/equipment_verification.py` и `services/verification_notifications.py`. Не выводи секреты из `.env` и не помещай их в логи или документы.
+
+## Frontend
+
+- Маршруты определены в `car_front/src/main.jsx`; экраны — в `Pages/`, крупные компоненты — в `Features/`.
+- HTTP-запросы проходят через `src/shared/api.jsx` (`ApiClient`). Сохраняй существующие обработку JWT, CSRF и формат ошибок.
+- Форма протокола находится в `src/Features/ProtocolInspection/`; поддерживай согласованность начальных значений, отображения API-модели, payload, числовых полей и полей «не применяется».
+- Следуй `car_front/src/design-system.md` и общим стилям из `src/theme.js`/`commonSx`; не вводи ad hoc стили для стандартных компонентов.
+
+## Команды проверки
+
+Backend, из `main/`:
+
+```powershell
+..\venv\Scripts\python.exe manage.py check
+..\venv\Scripts\python.exe manage.py test cars
+```
+
+Для тестов может требоваться доступ MySQL на создание тестовой базы. Запускай релевантные тесты, если полный набор избыточен.
+
+Frontend, из `car_front/`:
+
+```powershell
+npm run lint
+npm run build
+npm run test:e2e
+```
+
+`npm run test:e2e:real` требует работающие backend и базу данных. Для изменений парсера запускай соответствующие проверки из `parser/` и не подключайся к production без прямого разрешения.
+
+После изменений сообщай, какие проверки прошли, а какие не удалось запустить и почему. Для документационных правок без тестов проверки не требуются.
