@@ -199,6 +199,31 @@ def build_applicability_values(protocol, measurement, light, dynamic_values):
         if result_key in dynamic_values:
             set_value(code, dynamic_values[result_key])
 
+    exhaust_pipe_protrusion = decimal_value(
+        getattr(measurement, "exhaust_pipe_protrusion_mm", None)
+    )
+    if exhaust_pipe_protrusion is None:
+        set_value("a_16_16", "не указано")
+        exhaust_pipe_conclusion = "-"
+    elif exhaust_pipe_protrusion == 0:
+        set_value(
+            "a_16_16",
+            "не применяется (на ТС отсутствуют выступающие выпускные трубы)",
+        )
+        exhaust_pipe_conclusion = "-"
+    elif exhaust_pipe_protrusion < 10:
+        set_value("a_16_16", reason("a_16_16"))
+        exhaust_pipe_conclusion = "-"
+    else:
+        set_value("a_16_16", "соответствует")
+        exhaust_pipe_conclusion = (
+            "Соответствует требованиям\n"
+            "ТР ТС 018/2011\n"
+            "Приложение №4 п.3.6.16"
+        )
+
+    values["exhaust_pipe_protrusion_conclusion"] = exhaust_pipe_conclusion
+
     registration_number = getattr(protocol, "registration_number", None)
     registration_missing = not registration_number or str(registration_number).strip() in {
         "-",

@@ -116,16 +116,19 @@ export function renderLightPair({
   colorName,
   countOptions,
   showColor = false,
+  alwaysPresent = false,
 }) {
   const countValue = form[countName] ?? "";
-  const isPresent = Number(countValue) > 0;
+  const isPresent = alwaysPresent || Number(countValue) > 0;
   const countRangeError = getNumericRangeError(countName, form);
 
   return (
     <Box
       sx={{
         display: "grid",
-        gridTemplateColumns: "minmax(220px, 1.3fr) 120px minmax(180px, 1fr)",
+        gridTemplateColumns: alwaysPresent
+          ? "minmax(220px, 1.3fr) minmax(180px, 1fr)"
+          : "minmax(220px, 1.3fr) 120px minmax(180px, 1fr)",
         alignItems: "center",
         gap: 1.5,
         width: "100%",
@@ -144,22 +147,24 @@ export function renderLightPair({
         {title}
       </Typography>
 
-      <FormControlLabel
-        control={(
-          <Checkbox
-            checked={isPresent}
-            onChange={(event) => {
-              const nextValue = event.target.checked ? String(countOptions[0]) : "";
-              handleChange({target: {name: countName, value: nextValue}});
-              if (!event.target.checked && showColor && colorName) {
-                handleChange({target: {name: colorName, value: ""}});
-              }
-            }}
-          />
-        )}
-        label="Есть"
-        sx={{m: 0}}
-      />
+      {!alwaysPresent && (
+        <FormControlLabel
+          control={(
+            <Checkbox
+              checked={isPresent}
+              onChange={(event) => {
+                const nextValue = event.target.checked ? String(countOptions[0]) : "";
+                handleChange({target: {name: countName, value: nextValue}});
+                if (!event.target.checked && showColor && colorName) {
+                  handleChange({target: {name: colorName, value: ""}});
+                }
+              }}
+            />
+          )}
+          label="Есть"
+          sx={{m: 0}}
+        />
+      )}
 
       {showColor ? (isPresent ? (
         <Box className="light-color">

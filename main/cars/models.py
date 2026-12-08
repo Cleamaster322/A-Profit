@@ -493,6 +493,7 @@ class ProtocolMeasurement(DashFieldsMixin, models.Model):
     protruding_elements_other_mm = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
     # А.16.2: максимальное выступание эмблем и других декоративных объектов (в техзапись; в протоколе всегда «не применяется»).
     emblems_protrusion_mm = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+    exhaust_pipe_protrusion_mm = models.PositiveIntegerField(blank=True, null=True)
 
     # Стекла
     glass_transparency_right_pct = models.DecimalField(max_digits=6, decimal_places=2, blank=True, null=True)

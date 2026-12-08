@@ -60,6 +60,12 @@ const NUMERIC_RANGE_RULES = {
     protruding_elements_rear_right_mm: {min: 0, max: 39, label: "Выступание ручки задней правой двери", unit: "мм"},
     protruding_elements_trunk_mm: {min: 0, max: 39, label: "Выступание ручки багажника", unit: "мм"},
     protruding_elements_other_mm: {min: 0, max: 29, label: "Выступание остальных элементов", unit: "мм"},
+    exhaust_pipe_protrusion_mm: {
+        min: 0,
+        label: "Выступание глушителя за вертикальную проекцию пола",
+        unit: "мм",
+        integer: true,
+    },
     vehicle_length_mm: {min: 0, max: 8148, label: "Длина транспортного средства", unit: "мм"},
     vehicle_width_mm: {min: 0, max: 4499, label: "Ширина транспортного средства", unit: "мм"},
     vehicle_height_mm: {min: 0, max: 2799, label: "Высота транспортного средства", unit: "мм"},
@@ -161,12 +167,19 @@ export function getNumericRangeError(fieldName, form) {
     const value = parseNumericValue(rawValue);
     if (value === null) return "";
 
-    const range = `от ${formatBound(rule.min)} до ${formatBound(rule.max)} ${rule.unit}`;
+    const hasMaximum = Number.isFinite(rule.max);
+    const range = hasMaximum
+        ? `от ${formatBound(rule.min)} до ${formatBound(rule.max)} ${rule.unit}`
+        : `не менее ${formatBound(rule.min)} ${rule.unit}`;
     if (!Number.isFinite(value)) {
         return `${rule.label}: введите число; допустимый диапазон ${range}.`;
     }
     const allowedValues = rule.allowedValues;
-    if (value < rule.min || value > rule.max || (allowedValues && !allowedValues.includes(value))) {
+    const rawText = String(rawValue).trim();
+    if (rule.integer && (!Number.isInteger(value) || !/^-?\d+$/.test(rawText))) {
+        return `${rule.label}: введите целое число ${rule.unit}.`;
+    }
+    if (value < rule.min || (hasMaximum && value > rule.max) || (allowedValues && !allowedValues.includes(value))) {
         const allowedText = allowedValues
             ? ` Допустимые варианты: ${allowedValues.map(formatBound).join(" или ")}.`
             : "";

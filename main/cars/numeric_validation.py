@@ -47,6 +47,7 @@ MEASUREMENT_RANGES = {
     "protruding_elements_rear_right_mm": ("0", "39", "Выступание ручки задней правой двери", "мм"),
     "protruding_elements_trunk_mm": ("0", "39", "Выступание ручки багажника", "мм"),
     "protruding_elements_other_mm": ("0", "29", "Выступание остальных элементов", "мм"),
+    "exhaust_pipe_protrusion_mm": ("0", None, "Выступание глушителя за вертикальную проекцию пола", "мм"),
     "vehicle_length_mm": ("0", "8148", "Длина транспортного средства", "мм"),
     "vehicle_width_mm": ("0", "4499", "Ширина транспортного средства", "мм"),
     "vehicle_height_mm": ("0", "2799", "Высота транспортного средства", "мм"),
@@ -132,24 +133,32 @@ def validate_numeric_ranges(serializer, attrs, rules):
             continue
 
         lower_bound = Decimal(minimum)
-        upper_bound = Decimal(maximum)
-        if lower_bound <= numeric_value <= upper_bound:
+        upper_bound = Decimal(maximum) if maximum is not None else None
+        if lower_bound <= numeric_value and (upper_bound is None or numeric_value <= upper_bound):
             if not allowed_values or any(
                 numeric_value == Decimal(str(allowed)) for allowed in allowed_values
             ):
                 continue
 
+        range_text = (
+            f"от {format_bound(minimum)} до {format_bound(maximum)} {unit}"
+            if maximum is not None
+            else f"не менее {format_bound(minimum)} {unit}"
+        )
         if allowed_values:
             allowed_text = " или ".join(format_bound(allowed) for allowed in allowed_values)
+            bounds_text = (
+                f"(границы от {format_bound(minimum)} до {format_bound(maximum)} {unit})."
+                if maximum is not None
+                else f"(допустимый диапазон {range_text})."
+            )
             errors[field_name] = (
                 f"{label}: введено {value} {unit}; допустимые значения: "
-                f"{allowed_text} {unit} (границы от {format_bound(minimum)} "
-                f"до {format_bound(maximum)} {unit})."
+                f"{allowed_text} {unit} {bounds_text}"
             )
         else:
             errors[field_name] = (
-                f"{label}: введено {value} {unit}; допустимое значение "
-                f"от {format_bound(minimum)} до {format_bound(maximum)} {unit}."
+                f"{label}: введено {value} {unit}; допустимое значение {range_text}."
             )
 
     if errors:

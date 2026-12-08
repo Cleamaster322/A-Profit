@@ -34,6 +34,7 @@ from .models import (
 	Model,
 	Protocol,
 	ProtocolBrake,
+	ProtocolLight,
 	ProtocolMeasurement,
 	Equipment,
 	EquipmentVerification,
@@ -813,7 +814,7 @@ class ProtocolTemplateGenerationTests(SimpleTestCase):
 		self.assertEqual(count_pages.call_count, 2)
 		self.assertEqual(
 			render.call_args.kwargs["template_path"].name,
-			"protocol_template.docx",
+			"protocol_template_v2.docx",
 		)
 		self.assertEqual(
 			render.call_args.kwargs["context"],
@@ -842,15 +843,17 @@ class ProtocolTemplateGenerationTests(SimpleTestCase):
 		]
 		self.assertEqual(len(photo_tables), 1)
 		rows = photo_tables[0].rows
-		self.assertEqual(len(rows), 4)
+		self.assertEqual(len(rows), 2)
 		self.assertEqual(
-			[[cell.text for cell in row.cells] for row in rows[1::2]],
+			[[cell.text.strip() for cell in row.cells] for row in rows],
 			[["Фото слота 0", "Фото слота 1"], ["Фото слота 2", ""]],
 		)
 		self.assertEqual(
-			[len(cell._tc.xpath(".//w:drawing")) for row in rows[0::2] for cell in row.cells],
+			[len(cell._tc.xpath(".//w:drawing")) for row in rows for cell in row.cells],
 			[1, 1, 1, 0],
 		)
+		for row in rows:
+			self.assertTrue(row._tr.xpath("./w:trPr/w:cantSplit"))
 		self.assertNotIn("photo_image", document.element.xml)
 		self.assertNotIn("photo_caption", document.element.xml)
 
@@ -936,6 +939,10 @@ class ProtocolTemplateGenerationTests(SimpleTestCase):
 
 		add_protocol_placeholder_aliases(context)
 		self.assertEqual(context["a_8_13_2_conclusion"], "-")
+		self.assertEqual(
+			context["a_16_16_conclusion"],
+			"exhaust_pipe_protrusion_conclusion",
+		)
 		# А.6.4 не применяется: причина в статусе, в заключении прочерк.
 		self.assertEqual(context["a_6_4_conclusion"], "-")
 		for canonical_name in placeholder_aliases.values():
@@ -1430,18 +1437,37 @@ class ProtocolFileStorageTests(TestCase):
 		self.assertTrue(unrelated.exists())
 
 	def make_document_templates(
-		self, templates_dir, titles=("protocol", "application", "tech_record"), evaluation_sheet=True,
+		self, templates_dir,
+		titles=("protocol_v2", "application", "tech_record_v2"),
+		evaluation_sheet=True,
 	):
+		template_names = {
+			"protocol_v2": "protocol_template_v2",
+			"tech_record_v2": "tech_record_template_v2",
+		}
 		for name in titles:
 			template = Document()
 			template.add_paragraph(f"{name}: {{{{ protocol_number }}}} {{{{ applicant_name }}}}")
-			template.save(templates_dir / f"{name}_template.docx")
+			template_name = template_names.get(name, f"{name}_template")
+			template.save(templates_dir / f"{template_name}.docx")
 		if evaluation_sheet:
 			for name in ("evaluation_sheet_template.xlsx", "tech_record_table_template.xlsx"):
 				shutil.copy(Path(__file__).parent / "templates" / name, templates_dir / name)
 
 	def generate_documents(self, templates_dir):
 		self.client.force_authenticate(user=self.measurer)
+		measurement, _ = ProtocolMeasurement.objects.get_or_create(protocol=self.protocol)
+		if measurement.exhaust_pipe_protrusion_mm is None:
+			measurement.exhaust_pipe_protrusion_mm = 0
+			measurement.save(update_fields=["exhaust_pipe_protrusion_mm"])
+		ProtocolLight.objects.get_or_create(
+			protocol=self.protocol,
+			defaults={
+				"high_beam_count": 2,
+				"reverse_light_count": 1,
+				"plate_light_count": 1,
+			},
+		)
 		with patch("cars.services.protocol_docx_generator.TEMPLATES_DIR", templates_dir), patch(
 			"cars.services.protocol_docx_generator.count_word_pages",
 			return_value=1,
@@ -1449,10 +1475,74 @@ class ProtocolFileStorageTests(TestCase):
 			response = self.post(f"/cars/protocols/{self.protocol.id}/generate-docx/")
 		return response, count_pages
 
+	def add_current_equipment_verification(self):
+		EquipmentVerification.objects.all().delete()
+		Equipment.objects.all().delete()
+		equipment = Equipment.objects.create(
+			code="СИ035",
+			name="Рулетка RGK R-5",
+			kind="si",
+			sort_order=1,
+		)
+		EquipmentVerification.objects.create(
+			equipment=equipment,
+			number="TEST-SI035",
+			start_date=timezone.localdate(),
+			months=12,
+		)
+
+	def test_generate_requires_exhaust_pipe_protrusion_measurement(self):
+		self.client.force_authenticate(user=self.measurer)
+
+		response = self.post(f"/cars/protocols/{self.protocol.id}/generate-docx/")
+
+		self.assertEqual(response.status_code, 400)
+		self.assertEqual(response.data["code"], "exhaust_pipe_protrusion_required")
+		self.assertIn("exhaust_pipe_protrusion_mm", response.data["errors"])
+
+	def test_generate_requires_counts_for_always_present_lights(self):
+		self.client.force_authenticate(user=self.measurer)
+		ProtocolMeasurement.objects.create(
+			protocol=self.protocol,
+			exhaust_pipe_protrusion_mm=0,
+		)
+
+		response = self.post(f"/cars/protocols/{self.protocol.id}/generate-docx/")
+
+		self.assertEqual(response.status_code, 400)
+		self.assertEqual(response.data["code"], "required_light_counts")
+		self.assertEqual(
+			set(response.data["errors"]),
+			{"high_beam_count", "reverse_light_count", "plate_light_count"},
+		)
+
+	def test_generate_rejects_zero_counts_for_always_present_lights(self):
+		self.client.force_authenticate(user=self.measurer)
+		ProtocolMeasurement.objects.create(
+			protocol=self.protocol,
+			exhaust_pipe_protrusion_mm=0,
+		)
+		ProtocolLight.objects.create(
+			protocol=self.protocol,
+			high_beam_count=0,
+			reverse_light_count=0,
+			plate_light_count=0,
+		)
+
+		response = self.post(f"/cars/protocols/{self.protocol.id}/generate-docx/")
+
+		self.assertEqual(response.status_code, 400)
+		self.assertEqual(response.data["code"], "required_light_counts")
+		self.assertEqual(
+			set(response.data["errors"]),
+			{"high_beam_count", "reverse_light_count", "plate_light_count"},
+		)
+
 	def test_generate_builds_all_documents_into_protocol_folder(self):
 		templates_dir = self.temp / "templates"
 		templates_dir.mkdir()
 		self.make_document_templates(templates_dir)
+		self.add_current_equipment_verification()
 		legacy_docx = self.in_progress / self.folder / "00001.docx"
 		legacy_docx.parent.mkdir(parents=True)
 		legacy_docx.write_bytes(b"old")
@@ -1463,7 +1553,7 @@ class ProtocolFileStorageTests(TestCase):
 
 		response, count_pages = self.generate_documents(templates_dir)
 
-		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.status_code, 200, response.data)
 		self.assertEqual(response.data["folder"], str(self.in_progress / self.folder))
 		self.assertEqual(
 			response.data["files"],
@@ -1473,11 +1563,19 @@ class ProtocolFileStorageTests(TestCase):
 			],
 		)
 		self.assertEqual(response.data["skipped"], [])
-		# Страницы через Word считаются только для протокола.
+		# Страницы через Word считаются для единственного формируемого протокола.
 		self.assertEqual(count_pages.call_count, 2)
 		self.assertEqual(
 			Document(self.in_progress / self.folder / "00001 Заявка.docx").paragraphs[0].text,
 			"application: 00001 ООО «Ромашка»",
+		)
+		self.assertEqual(
+			Document(self.in_progress / self.folder / "00001 Протокол.docx").paragraphs[0].text,
+			"protocol_v2: 00001 ООО «Ромашка»",
+		)
+		self.assertEqual(
+			Document(self.in_progress / self.folder / "00001 Техзапись.docx").paragraphs[0].text,
+			"tech_record_v2: 00001 ООО «Ромашка»",
 		)
 		self.assertEqual(
 			sorted(path.name for path in (self.in_progress / self.folder).iterdir()),
@@ -1668,7 +1766,8 @@ class ProtocolFileStorageTests(TestCase):
 	def test_generate_skips_documents_without_template(self):
 		templates_dir = self.temp / "templates"
 		templates_dir.mkdir()
-		self.make_document_templates(templates_dir, titles=("protocol",), evaluation_sheet=False)
+		self.make_document_templates(templates_dir, titles=("protocol_v2",), evaluation_sheet=False)
+		self.add_current_equipment_verification()
 
 		response, _ = self.generate_documents(templates_dir)
 
@@ -1678,7 +1777,7 @@ class ProtocolFileStorageTests(TestCase):
 			response.data["skipped"],
 			[
 				"Заявка (нет шаблона application_template.docx)",
-				"Техзапись (нет шаблона tech_record_template.docx)",
+				"Техзапись (нет шаблона tech_record_template_v2.docx)",
 				"Лист оценки (нет шаблона evaluation_sheet_template.xlsx)",
 				"Таблица для техзаписи (нет шаблона tech_record_table_template.xlsx)",
 			],
@@ -1688,6 +1787,7 @@ class ProtocolFileStorageTests(TestCase):
 		templates_dir = self.temp / "templates"
 		templates_dir.mkdir()
 		self.make_document_templates(templates_dir)
+		self.add_current_equipment_verification()
 		folder = self.in_progress / self.folder
 		folder.mkdir(parents=True)
 		busy = folder / "00001 Заявка.docx"
@@ -1726,6 +1826,18 @@ class ProtocolFileStorageTests(TestCase):
 
 		self.protocol.manufacture_date = date(2014, 11, 1)
 		self.assertEqual(build_protocol_docx_context(self.protocol)["manufacture_year"], "2014")
+
+	def test_a16_9_conclusion_orders_door_handles_like_template(self):
+		conclusion = build_protocol_docx_context(self.protocol)["a_16_9_conclusion"]
+		labels = (
+			"спереди слева:",
+			"сзади слева:",
+			"спереди справа:",
+			"сзади справа:",
+		)
+		positions = [conclusion.index(label) for label in labels]
+
+		self.assertEqual(positions, sorted(positions))
 
 	def test_applicant_name_falls_back_to_owner_full_name(self):
 		self.protocol.owner_name = "Иванов И. И."
@@ -2390,6 +2502,63 @@ class EvaluationSheetTests(SimpleTestCase):
 					self.assertIn(f"{{{{ ev_{row.key}_{suffix} }}}}", text)
 
 class ProtocolApplicabilityTests(SimpleTestCase):
+	def test_required_lights_are_always_present_in_document_context(self):
+		lights = (
+			SimpleNamespace(),
+			SimpleNamespace(high_beam_count=0, reverse_light_count=0, plate_light_count=0),
+		)
+
+		for light in lights:
+			with self.subTest(light=light):
+				values = build_light_device_row_values(light)
+				self.assertTrue(values["high_beam_present"])
+				self.assertTrue(values["reverse_light_present"])
+				self.assertTrue(values["plate_light_present"])
+
+	def test_a1616_status_and_conclusion_follow_exhaust_pipe_protrusion(self):
+		cases = (
+			(
+				0,
+				"не применяется (на ТС отсутствуют выступающие выпускные трубы)",
+				"-",
+			),
+			(
+				1,
+				"не применяется (на ТС отсутствуют выступающие более чем на 10 мм выпускные трубы)",
+				"-",
+			),
+			(
+				9,
+				"не применяется (на ТС отсутствуют выступающие более чем на 10 мм выпускные трубы)",
+				"-",
+			),
+			(
+				10,
+				"соответствует",
+				"Соответствует требованиям\nТР ТС 018/2011\nПриложение №4 п.3.6.16",
+			),
+			(
+				None,
+				"не указано",
+				"-",
+			),
+		)
+
+		for value, expected_status, expected_conclusion in cases:
+			with self.subTest(value=value):
+				values = build_applicability_values(
+					SimpleNamespace(),
+					SimpleNamespace(exhaust_pipe_protrusion_mm=value),
+					SimpleNamespace(),
+					{},
+				)
+
+				self.assertEqual(values["applicable_16_16"], expected_status)
+				self.assertEqual(
+					values["exhaust_pipe_protrusion_conclusion"],
+					expected_conclusion,
+				)
+
 	def test_tire_depth_1072_is_always_output_and_1073_is_winter_only(self):
 		measurement = SimpleNamespace(
 			tire_depth_fl_mm=Decimal("5.6"),
@@ -3142,6 +3311,23 @@ class ProtocolApplicabilityTests(SimpleTestCase):
 
 
 class ProtocolNumericRangeTests(SimpleTestCase):
+	def test_exhaust_pipe_protrusion_accepts_non_negative_integers_only(self):
+		for value in ("0", "10", "10000"):
+			with self.subTest(value=value):
+				serializer = ProtocolMeasurementSerializer(
+					data={"exhaust_pipe_protrusion_mm": value},
+					partial=True,
+				)
+				self.assertTrue(serializer.is_valid(), serializer.errors)
+
+		for value in ("-1", "9.5"):
+			with self.subTest(value=value):
+				serializer = ProtocolMeasurementSerializer(
+					data={"exhaust_pipe_protrusion_mm": value},
+					partial=True,
+				)
+				self.assertFalse(serializer.is_valid())
+
 	def test_condition_serializer_reports_label_and_bounds(self):
 		serializer = ProtocolTestConditionSerializer(
 			data={"ambient_temperature_c": "21.1"},

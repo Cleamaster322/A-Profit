@@ -3082,6 +3082,54 @@ def generate_protocol_docx_file(request, protocol_id):
         if not user_can_access_protocol(request, protocol):
             return Response(status=status.HTTP_403_FORBIDDEN)
 
+        measurement = ProtocolMeasurement.objects.filter(protocol_id=protocol_id).first()
+        if measurement is None or measurement.exhaust_pipe_protrusion_mm is None:
+            detail = (
+                "Заполните поле «Выступание глушителя за вертикальную проекцию пола, мм» "
+                "перед формированием документов."
+            )
+            return Response(
+                {
+                    "detail": detail,
+                    "code": "exhaust_pipe_protrusion_required",
+                    "errors": {
+                        "exhaust_pipe_protrusion_mm": [detail],
+                    },
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        light = ProtocolLight.objects.filter(protocol_id=protocol_id).first()
+        required_light_counts = {
+            "high_beam_count": ("Фара дальнего света", {2, 4}),
+            "reverse_light_count": ("Фонарь заднего хода", {1, 2}),
+            "plate_light_count": (
+                "Фонарь освещения заднего государственного регистрационного знака",
+                {1, 2},
+            ),
+        }
+        missing_light_counts = {
+            field_name: [
+                f"Укажите допустимое количество для «{label}»: "
+                f"{' или '.join(str(option) for option in sorted(options))}."
+            ]
+            for field_name, (label, options) in required_light_counts.items()
+            if light is None or getattr(light, field_name) not in options
+        }
+        if missing_light_counts:
+            detail = (
+                "Заполните допустимое количество для фары дальнего света, "
+                "фонаря заднего хода и подсветки ГРЗ."
+            )
+            return Response(
+                {
+                    "detail": detail,
+                    "code": "required_light_counts",
+                    "errors": missing_light_counts,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         # Кнопка «Сформировать»: все документы протокола сохраняются в его папку,
         # в браузер ничего не скачивается. Без действующих поверок — только admin.
         try:

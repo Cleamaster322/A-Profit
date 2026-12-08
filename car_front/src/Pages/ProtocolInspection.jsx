@@ -276,6 +276,7 @@ const initialForm = {
     protruding_elements_trunk_mm: "",
     protruding_elements_other_mm: "",
     emblems_protrusion_mm: "",
+    exhaust_pipe_protrusion_mm: "",
     glass_transparency_right_pct: "",
     glass_transparency_left_pct: "",
     glass_transparency_windshield_pct: "",
@@ -599,6 +600,7 @@ const MEASUREMENT_DASH_FIELDS = [
     {formField: "protruding_elements_trunk_mm", apiField: "protruding_elements_trunk_mm"},
     {formField: "protruding_elements_other_mm", apiField: "protruding_elements_other_mm"},
     {formField: "emblems_protrusion_mm", apiField: "emblems_protrusion_mm"},
+    {formField: "exhaust_pipe_protrusion_mm", apiField: "exhaust_pipe_protrusion_mm"},
 
     {formField: "glass_transparency_right_pct", apiField: "glass_transparency_right_pct"},
     {formField: "glass_transparency_left_pct", apiField: "glass_transparency_left_pct"},
@@ -654,11 +656,9 @@ const BRAKE_DASH_FIELDS = [
 const LIGHT_DASH_FIELDS = [
     {formField: "low_beam_count", apiField: "low_beam_count"},
     {formField: "low_beam_color", apiField: "low_beam_color"},
-    {formField: "high_beam_count", apiField: "high_beam_count"},
     {formField: "high_beam_color", apiField: "high_beam_color"},
     {formField: "front_fog_count", apiField: "front_fog_count"},
     {formField: "front_fog_color", apiField: "front_fog_color"},
-    {formField: "reverse_light_count", apiField: "reverse_light_count"},
     {formField: "reverse_light_color", apiField: "reverse_light_color"},
     {formField: "turn_signal_count", apiField: "turn_signal_count"},
     {formField: "turn_signal_color", apiField: "turn_signal_color"},
@@ -672,7 +672,6 @@ const LIGHT_DASH_FIELDS = [
     {formField: "additional_brake_signal_color", apiField: "additional_brake_signal_color"},
     {formField: "rear_fog_count", apiField: "rear_fog_count"},
     {formField: "rear_fog_color", apiField: "rear_fog_color"},
-    {formField: "plate_light_count", apiField: "plate_light_count"},
     {formField: "plate_light_color", apiField: "plate_light_color"},
     {formField: "daytime_running_light_count", apiField: "daytime_running_light_count"},
     {formField: "daytime_running_light_color", apiField: "daytime_running_light_color"},
@@ -757,6 +756,7 @@ const MEASUREMENT_MISC_FIELDS = [
     "protruding_elements_trunk_mm",
     "protruding_elements_other_mm",
     "emblems_protrusion_mm",
+    "exhaust_pipe_protrusion_mm",
     "glass_transparency_right_pct",
     "glass_transparency_left_pct",
     "glass_transparency_windshield_pct",
@@ -857,6 +857,7 @@ const MEASUREMENT_NUMERIC_FIELDS = [
     "protruding_elements_trunk_mm",
     "protruding_elements_other_mm",
     "emblems_protrusion_mm",
+    "exhaust_pipe_protrusion_mm",
 
     "glass_transparency_right_pct",
     "glass_transparency_left_pct",
@@ -1161,6 +1162,7 @@ function mapProtocolToForm(data) {
         protruding_elements_trunk_mm: toFormValue(measurement.protruding_elements_trunk_mm, measurementDashFields, "protruding_elements_trunk_mm"),
         protruding_elements_other_mm: toFormValue(measurement.protruding_elements_other_mm, measurementDashFields, "protruding_elements_other_mm"),
         emblems_protrusion_mm: toFormValue(measurement.emblems_protrusion_mm, measurementDashFields, "emblems_protrusion_mm"),
+        exhaust_pipe_protrusion_mm: toFormValue(measurement.exhaust_pipe_protrusion_mm, measurementDashFields, "exhaust_pipe_protrusion_mm"),
         glass_transparency_right_pct: toFormValue(measurement.glass_transparency_right_pct, measurementDashFields, "glass_transparency_right_pct"),
         glass_transparency_left_pct: toFormValue(measurement.glass_transparency_left_pct, measurementDashFields, "glass_transparency_left_pct"),
         glass_transparency_windshield_pct: toFormValue(measurement.glass_transparency_windshield_pct, measurementDashFields, "glass_transparency_windshield_pct"),
@@ -1304,6 +1306,7 @@ function buildMeasurementPayload(form, dromMassKg = form.vehicle_weight_kg) {
         protruding_elements_trunk_mm: emptyToNull(form.protruding_elements_trunk_mm),
         protruding_elements_other_mm: emptyToNull(form.protruding_elements_other_mm),
         emblems_protrusion_mm: emptyToNull(form.emblems_protrusion_mm),
+        exhaust_pipe_protrusion_mm: emptyToNull(form.exhaust_pipe_protrusion_mm),
 
         glass_transparency_right_pct: emptyToNull(form.glass_transparency_right_pct),
         glass_transparency_left_pct: emptyToNull(form.glass_transparency_left_pct),
@@ -2260,6 +2263,38 @@ function ProtocolInspection({measurementMode = false}) {
         }
 
         if (!ensureAllFieldsFilled()) {
+            return;
+        }
+
+        if (String(form.exhaust_pipe_protrusion_mm ?? "").trim() === "") {
+            const field = formContainerRef.current?.querySelector(
+                '[name="exhaust_pipe_protrusion_mm"]',
+            );
+            setErrorMessage(
+                "Заполните поле «Выступание глушителя за вертикальную проекцию пола, мм» перед формированием документов.",
+            );
+            field?.scrollIntoView({behavior: "smooth", block: "center"});
+            field?.focus({preventScroll: true});
+            return;
+        }
+
+        const requiredLightCounts = [
+            ["high_beam_count", "Фара дальнего света"],
+            ["reverse_light_count", "Фонарь заднего хода"],
+            ["plate_light_count", "Фонарь освещения заднего государственного регистрационного знака"],
+        ];
+        const missingLightCount = requiredLightCounts.find(
+            ([fieldName]) => {
+                const count = String(form[fieldName] ?? "").trim();
+                return !count || count === "-";
+            },
+        );
+        if (missingLightCount) {
+            const [fieldName, label] = missingLightCount;
+            const field = formContainerRef.current?.querySelector(`[name="${fieldName}"]`);
+            setErrorMessage(`Укажите количество: ${label}.`);
+            field?.scrollIntoView({behavior: "smooth", block: "center"});
+            field?.focus({preventScroll: true});
             return;
         }
 

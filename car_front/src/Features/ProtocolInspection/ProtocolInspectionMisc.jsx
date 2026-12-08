@@ -131,7 +131,7 @@ function ProtocolInspectionMisc({
             </Grid>
 
             <Typography variant="h6" sx={subsectionTitleSx}>
-                Кузов
+                Кузов (расстояние между краем бампера и кузовом)
             </Typography>
 
             <Grid container spacing={2} sx={{mb: 3}}>
@@ -191,7 +191,7 @@ function ProtocolInspectionMisc({
             </Grid>
 
             <Typography variant="h6" sx={subsectionTitleSx}>
-                Выступающие элементы
+                Выступающие элементы (ручки дверей и багажника, а также другие элементы, выступающие за наружную поверхность кузова)
             </Typography>
 
             <Grid container spacing={2} sx={{mb: 3}}>
@@ -226,6 +226,14 @@ function ProtocolInspectionMisc({
                     textFieldSx,
                     label: "Эмблемы и другие декоративные объекты, мм",
                     name: "emblems_protrusion_mm",
+                    md: 6,
+                })}
+                {renderField({
+                    form,
+                    handleChange,
+                    textFieldSx,
+                    label: "Выступание глушителя за вертикальную проекцию пола, мм",
+                    name: "exhaust_pipe_protrusion_mm",
                     md: 6,
                 })}
             </Grid>

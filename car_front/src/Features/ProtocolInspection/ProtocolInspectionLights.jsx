@@ -13,16 +13,16 @@ function ProtocolInspectionLights({
   sectionTitleSx,
 }) {
   const lightPairs = [
-    ["Фара дальнего света", "high_beam_count", "high_beam_color", [2, 4]],
+    ["Фара дальнего света", "high_beam_count", "high_beam_color", [2, 4], true],
     ["Передняя ПТФ", "front_fog_count", "front_fog_color", [2]],
-    ["Фонарь заднего хода", "reverse_light_count", "reverse_light_color", [1, 2]],
+    ["Фонарь заднего хода", "reverse_light_count", "reverse_light_color", [1, 2], true],
     ["Указатели поворота", "turn_signal_count", "turn_signal_color", [2, 4, 6]],
     ["Передний габаритный огонь", "front_position_light_count", "front_position_light_color", [2]],
     ["Задний габаритный огонь", "rear_position_light_count", "rear_position_light_color", [2]],
     ["Сигнал торможения основной", "main_brake_signal_count", "main_brake_signal_color", [2]],
     ["Сигнал торможения дополнительный", "additional_brake_signal_count", "additional_brake_signal_color", [1, 2]],
     ["Задний ПТФ", "rear_fog_count", "rear_fog_color", [1, 2]],
-    ["Подсветка госномера", "plate_light_count", "plate_light_color", [1, 2]],
+    ["Подсветка госномера", "plate_light_count", "plate_light_color", [1, 2], true],
     ["ДХО", "daytime_running_light_count", "daytime_running_light_color", [2]],
     ["Стояночные огни", "parking_light_count", "parking_light_color", [2]],
   ];
@@ -33,7 +33,7 @@ function ProtocolInspectionLights({
         7. Осветительные приборы
       </Typography>
 
-      {lightPairs.map(([title, countName, colorName, countOptions]) =>
+      {lightPairs.map(([title, countName, colorName, countOptions, alwaysPresent]) =>
         renderLightPair({
           form,
           handleChange,
@@ -42,6 +42,7 @@ function ProtocolInspectionLights({
           countName,
           colorName,
           countOptions,
+          alwaysPresent,
           showColor: colorName === "front_fog_color",
         })
       )}

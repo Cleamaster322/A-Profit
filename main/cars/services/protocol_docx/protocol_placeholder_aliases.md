@@ -67,6 +67,7 @@ When multiple source placeholders map to one canonical name, keep one output pla
 {{ applicable_16_14 }} -> {{ a_16_14_status }}
 {{ applicable_16_15 }} -> {{ a_16_15_status }}
 {{ applicable_16_16 }} -> {{ a_16_16_status }}
+{{ exhaust_pipe_protrusion_conclusion }} -> {{ a_16_16_conclusion }}
 {{ applicable_16_17 }} -> {{ a_16_17_status }}
 {{ applicable_17_2 }} -> {{ a_17_2_status }}
 {{ applicable_17_3 }} -> {{ a_17_3_status }}

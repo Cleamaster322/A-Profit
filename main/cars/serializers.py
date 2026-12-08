@@ -1061,7 +1061,7 @@ class ProtocolCreateSerializer(DashFieldsSerializerMixin, serializers.ModelSeria
             'low_beam_count': 2,
             'low_beam_color': 'белый',
 
-            'high_beam_count': 2,
+            'high_beam_count': None,
             'high_beam_color': 'белый',
 
             'turn_signal_count': 2,

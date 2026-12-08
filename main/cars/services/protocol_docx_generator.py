@@ -28,13 +28,13 @@ from .xlsx_renderer import render_xlsx
 TEMPLATES_DIR = Path(settings.BASE_DIR) / "cars" / "templates"
 
 # Документы, которые кнопка «Сформировать» собирает в папку протокола.
-# Количество страниц через Word считается только для протокола: в его шаблоне
+# Количество страниц через Word считается только для протоколов: в их шаблонах
 # есть {{ protocol_page_count }}.
-PROTOCOL_DOCUMENT = ("Протокол", "protocol_template.docx", True)
+PROTOCOL_DOCUMENT = ("Протокол", "protocol_template_v2.docx", True)
 PROTOCOL_DOCUMENTS = [
     PROTOCOL_DOCUMENT,
     ("Заявка", "application_template.docx", False),
-    ("Техзапись", "tech_record_template.docx", False),
+    ("Техзапись", "tech_record_template_v2.docx", False),
 ]
 
 

@@ -977,8 +977,8 @@ def build_light_device_row_values(light):
     строка "не применяется" / "-"
     {%tr endif %}
 
-    Важно:
-    Если count = None, "", "-", 0, то *_present = False.
+    Обязательные фары дальнего света, фонарь заднего хода и подсветка ГРЗ
+    всегда считаются присутствующими; остальные флаги зависят от количества.
     """
 
     rear_fog_count = decimal_value(getattr(light, "rear_fog_count", None))
@@ -997,7 +997,7 @@ def build_light_device_row_values(light):
         ),
 
         # Фары дальнего света
-        "high_beam_present": is_positive_count(getattr(light, "high_beam_count", None)),
+        "high_beam_present": True,
         "high_beam_color_value": normalize_light_color(
             getattr(light, "high_beam_color", None)
         ),
@@ -1015,7 +1015,7 @@ def build_light_device_row_values(light):
         ),
 
         # Фонари заднего хода
-        "reverse_light_present": is_positive_count(getattr(light, "reverse_light_count", None)),
+        "reverse_light_present": True,
         "reverse_light_color_value": normalize_light_color(
             getattr(light, "reverse_light_color", None)
         ),
@@ -1089,7 +1089,7 @@ def build_light_device_row_values(light):
         ),
 
         # Подсветка государственного номера
-        "plate_light_present": is_positive_count(getattr(light, "plate_light_count", None)),
+        "plate_light_present": True,
         "plate_light_color_value": normalize_light_color(
             getattr(light, "plate_light_color", None)
         ),
@@ -2389,10 +2389,10 @@ def build_protocol_docx_context(protocol):
         "Требование: ручки дверей и багажника не выступают более чем на 40 мм, "
         "остальные выступающие элементы - более чем на 30 мм",
         "Результаты измерений:",
-        f"спереди справа: {context['a_16_9_front_right_protrusion_result']}",
         f"спереди слева: {context['a_16_9_front_left_protrusion_result']}",
-        f"сзади справа: {context['a_16_9_rear_right_protrusion_result']}",
         f"сзади слева: {context['a_16_9_rear_left_protrusion_result']}",
+        f"спереди справа: {context['a_16_9_front_right_protrusion_result']}",
+        f"сзади справа: {context['a_16_9_rear_right_protrusion_result']}",
         f"ручка багажника: {context['a_16_9_trunk_protrusion_result']}",
         f"остальные элементы: {context['a_16_9_other_protrusion_result']}",
     )

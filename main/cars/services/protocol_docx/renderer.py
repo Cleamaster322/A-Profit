@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 from docx import Document
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches
 
@@ -485,6 +486,12 @@ def find_photo_table(document):
     return None
 
 
+def prevent_row_split(row):
+    tr_pr = row._tr.get_or_add_trPr()
+    if tr_pr.find(qn("w:cantSplit")) is None:
+        tr_pr.insert(0, OxmlElement("w:cantSplit"))
+
+
 def expand_photo_table(document, photos):
     """
     Заполняет таблицу фото: на каждые 2 фото — строка с картинками и строка с подписями.
@@ -533,6 +540,13 @@ def expand_photo_table(document, photos):
 
             if photo:
                 try_add_picture(image_run, photo["path"])
+
+            caption_paragraph = caption_cells[index].paragraphs[0]._p
+            image_paragraph = deepcopy(image_cells[index].paragraphs[0]._p)
+            caption_paragraph.addprevious(image_paragraph)
+
+        tbl.remove(image_tr)
+        prevent_row_split(table.rows[-1])
 
 
 # =========================
