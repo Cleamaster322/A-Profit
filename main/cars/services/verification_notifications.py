@@ -18,7 +18,7 @@ from urllib.request import Request, urlopen
 from django.conf import settings
 from django.utils import timezone
 
-from .equipment_verification import EXPIRING_DAYS
+from .equipment_verification import EXPIRING_DAYS, equipment_sort_key
 
 logger = logging.getLogger(__name__)
 
@@ -83,11 +83,11 @@ def latest_verifications():
     from ..models import Equipment
 
     result = []
-    for equipment in Equipment.objects.prefetch_related("verifications"):
+    for equipment in Equipment.objects.filter(is_active=True).prefetch_related("verifications"):
         verifications = list(equipment.verifications.all())
         if verifications:
             result.append(max(verifications, key=lambda item: (item.end_date, item.id)))
-    return sorted(result, key=lambda item: (item.end_date, item.equipment.sort_order))
+    return sorted(result, key=lambda item: (item.end_date, equipment_sort_key(item.equipment)))
 
 
 def days_left_text(verification, today):

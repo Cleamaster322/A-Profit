@@ -145,8 +145,19 @@ class EquipmentVerificationInline(admin.TabularInline):
 
 @admin.register(Equipment)
 class EquipmentAdmin(admin.ModelAdmin):
-    # 45 позиций из таблиц протокола: новые не добавляем, удалять нельзя.
-    list_display = ('code', 'name', 'kind')
+    # Добавление и удаление оборудования — отдельный шаг доработки.
+    list_display = ('code', 'code_end', 'name', 'kind', 'is_active')
+    list_filter = ('kind', 'is_active')
+    exclude = None
+    fieldsets = (
+        (None, {'fields': (
+            'code', 'code_end', 'name', 'document_name', 'kind', 'ranges', 'accuracy', 'specs', 'is_active',
+        )}),
+        ('Условия: когда оборудование НЕ попадает в список протокола', {'fields': (
+            'exclude_petrol', 'exclude_diesel', 'exclude_electric', 'exclude_low_mileage',
+            'exclude_foot_or_electric_parking_brake', 'exclude_without_glonass',
+        )}),
+    )
     search_fields = ('code', 'name')
     inlines = (EquipmentVerificationInline,)
 

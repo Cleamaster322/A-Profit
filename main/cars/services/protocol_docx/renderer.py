@@ -550,6 +550,48 @@ def expand_photo_table(document, photos):
 
 
 # =========================
+# Таблица оборудования
+# =========================
+
+EQUIPMENT_SAMPLE_MARK = '{{ eq_code }}'
+
+
+def equipment_sample_kind(row):
+    """Вид строки-образца оборудования: si, io, vo; None — обычная строка."""
+    text = '\n'.join(paragraph.text for cell in row.cells for paragraph in cell.paragraphs)
+    if EQUIPMENT_SAMPLE_MARK not in text:
+        return None
+    if '{{ eq_ranges }}' in text:
+        return 'si'
+    if '{{ eq_verification }}' in text:
+        return 'io'
+    return 'vo'
+
+
+def expand_equipment_tables(document, rows_by_kind):
+    """Размножает строки-образцы СИ/ИО/ВО под оборудование; номер по порядку ставит автонумерация Word."""
+    from docx.table import _Row
+
+    for table in document.tables:
+        for row in list(table.rows):
+            kind = equipment_sample_kind(row)
+            if kind is None:
+                continue
+            template_tr = deepcopy(row._tr)
+            anchor = row._tr
+            for values in rows_by_kind.get(kind, []):
+                tr = deepcopy(template_tr)
+                anchor.addnext(tr)
+                new_row = _Row(tr, table)
+                for cell in new_row.cells:
+                    for paragraph in cell.paragraphs:
+                        replace_placeholder_in_paragraph(paragraph, values)
+                prevent_row_split(new_row)
+                anchor = tr
+            row._tr.getparent().remove(row._tr)
+
+
+# =========================
 # Main render
 # =========================
 
@@ -562,6 +604,10 @@ def render_protocol_docx(template_path, output_path, context):
 
     # 2. Таблица фото: строки размножаются под загруженные фото.
     expand_photo_table(document, context.get("protocol_photos", []))
+
+    # Таблица оборудования строится из БД, если оно передано в контексте.
+    if "equipment_rows" in context:
+        expand_equipment_tables(document, context["equipment_rows"])
 
     # 3. Потом заменяем обычные {{ placeholders }}
     for paragraph in iter_paragraphs(document):

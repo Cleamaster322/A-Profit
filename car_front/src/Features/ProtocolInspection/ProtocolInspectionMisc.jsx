@@ -4,7 +4,7 @@ import Grid from "@mui/material/Grid";
 import TextField from "@mui/material/TextField";
 import {renderField, renderSelect} from "./protocolInspectionHelpers.jsx";
 import {calculateMeasuredSpeedKmh} from "./speedCalculations.js";
-import {isDieselLikeVehicle, isElectricVehicle, isPetrolLikeVehicle} from "./electricVehicleFields.js";
+import {isDieselLikeVehicle, isElectricVehicle, isLowMileageVehicle, isPetrolLikeVehicle} from "./electricVehicleFields.js";
 import {calculateGasSampleVolumeLPerH} from "./gasSampleCalculations.js";
 
 function ProtocolInspectionMisc({
@@ -24,8 +24,9 @@ function ProtocolInspectionMisc({
     );
     const electric = isElectricVehicle(form);
     // CO у дизеля не меряют, коэффициент поглощения света — у бензина.
-    const showCo = !isDieselLikeVehicle(form);
-    const showLightAbsorption = !isPetrolLikeVehicle(form);
+    const lowMileage = isLowMileageVehicle(form);
+    const showCo = !isDieselLikeVehicle(form) && !lowMileage;
+    const showLightAbsorption = !isPetrolLikeVehicle(form) && !lowMileage;
 
     return (
         <Paper sx={sectionPaperSx}>

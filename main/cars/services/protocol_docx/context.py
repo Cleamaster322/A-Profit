@@ -2366,6 +2366,9 @@ def build_protocol_docx_context(protocol):
         value = getattr(measurement, field, None)
         uncertainty = u_bumper_distance_mm(value)
         context[field] = fmt_num(value, 2)
+        context[f"a_16_7_bumper_{position}_value"] = value_with_unit_or_dash(
+            True, value, 2, "мм",
+        )
         context[f"a_16_7_bumper_{position}_result"] = result_with_uncertainty_if_applicable(
             True,
             value,

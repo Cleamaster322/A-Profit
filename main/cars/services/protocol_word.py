@@ -27,9 +27,13 @@ def count_word_pages(docx_path):
             owns_word = True
 
         previous_alerts = word.DisplayAlerts
-        previous_link_setting = word.Options.UpdateLinksAtOpen
         word.DisplayAlerts = 0
-        word.Options.UpdateLinksAtOpen = False
+        # Не все версии Word позволяют менять эту настройку через COM.
+        try:
+            previous_link_setting = word.Options.UpdateLinksAtOpen
+            word.Options.UpdateLinksAtOpen = False
+        except (AttributeError, pythoncom.com_error):
+            previous_link_setting = None
 
         document = word.Documents.Open(
             str(Path(docx_path).resolve()),
@@ -57,7 +61,11 @@ def count_word_pages(docx_path):
         if word is not None:
             if not owns_word:
                 word.DisplayAlerts = previous_alerts
-                word.Options.UpdateLinksAtOpen = previous_link_setting
+                if previous_link_setting is not None:
+                    try:
+                        word.Options.UpdateLinksAtOpen = previous_link_setting
+                    except (AttributeError, pythoncom.com_error):
+                        pass
             else:
                 word.Quit(False)
         pythoncom.CoUninitialize()

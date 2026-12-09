@@ -5,6 +5,8 @@
 // Вводные для объема анализируемой смеси нужны только вместе с CO (бензин, бензин-гибрид).
 const CO_FIELDS = ["exhaust_pipe_diameter_mm", "exhaust_air_flow_speed_ms", "co_min_pct", "co_max_pct"];
 
+const LOW_MILEAGE_KM = 3000;
+
 const LIGHT_ABSORPTION_FIELDS = [
     "light_absorption_1",
     "light_absorption_2",
@@ -39,8 +41,18 @@ export function isDieselLikeVehicle(form) {
 }
 
 // CO меряют только у бензиновых, коэффициент поглощения света — только у дизельных.
+// При пробеге менее 3000 км А.21.7 и А.21.8 не применяются: оба набора полей скрыты.
+export function isLowMileageVehicle(form) {
+    const raw = String(form?.mileage_km ?? "").replace(",", ".").trim();
+    if (raw === "") return false;
+
+    const mileage = Number(raw);
+    return Number.isFinite(mileage) && mileage < LOW_MILEAGE_KM;
+}
+
 export function getFuelHiddenFields(form) {
     if (isElectricVehicle(form)) return ELECTRIC_HIDDEN_FIELDS;
+    if (isLowMileageVehicle(form)) return [...CO_FIELDS, ...LIGHT_ABSORPTION_FIELDS];
     if (isDieselLikeVehicle(form)) return CO_FIELDS;
     if (isPetrolLikeVehicle(form)) return LIGHT_ABSORPTION_FIELDS;
     return [];

@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -111,6 +112,7 @@ from .services.protocol_docx.context import (
 	build_tire_depth_values,
 )
 from .services.protocol_docx.renderer import process_document_conditions, render_protocol_docx
+from .services.equipment_document import build_equipment_rows
 from .services.protocol_docx.placeholder_aliases import (
 	add_protocol_placeholder_aliases,
 	load_placeholder_aliases,
@@ -797,6 +799,9 @@ class ProtocolTemplateGenerationTests(SimpleTestCase):
 					"cars.services.protocol_docx_generator.build_protocol_docx_context",
 					return_value={"example": "value"},
 				), patch(
+					"cars.services.protocol_docx_generator.build_equipment_rows",
+					return_value={},
+				), patch(
 					"cars.services.protocol_docx_generator.render_protocol_docx",
 					side_effect=write_fake_docx,
 				) as render, patch(
@@ -818,7 +823,7 @@ class ProtocolTemplateGenerationTests(SimpleTestCase):
 		)
 		self.assertEqual(
 			render.call_args.kwargs["context"],
-			{"example": "value", "protocol_page_count": "40"},
+			{"example": "value", "equipment_rows": {}, "protocol_page_count": "40"},
 		)
 
 	def render_template_with_photos(self, temp_dir, count):
@@ -1339,6 +1344,15 @@ class ProtocolFileStorageTests(TestCase):
 			[11, 1, 13, 6],
 		)
 		self.assertEqual(slots[-1]["title"], "Измерение скорости ТС")
+		self.assertEqual(
+			[slot["title"] for slot in slots[10:12]] + [slots[21]["title"], slots[24]["title"]],
+			[
+				"Проверка травмобезопасности наружных выступов",
+				"Проверка травмобезопасности рулевого управления",
+				"Испытания на тормозном стенде",
+				"3/4 Спереди слева",
+			],
+		)
 		self.assertEqual(len({slot["photo_type"] for slot in slots}), 31)
 
 	def test_photo_file_name_is_safe_for_windows(self):
@@ -1490,6 +1504,58 @@ class ProtocolFileStorageTests(TestCase):
 			start_date=timezone.localdate(),
 			months=12,
 		)
+
+	def test_equipment_table_is_expanded_from_sample_rows(self):
+		self.add_current_equipment_verification()
+		Equipment.objects.create(
+			code="ВО021", code_end="ВО040", name="Конус", document_name="Конус сигнальный",
+			kind="vo", specs="Для ограждения", sort_order=2,
+		)
+		Equipment.objects.create(code="СИ099", name="Снят", kind="si", is_active=False, sort_order=3)
+
+		template = Document()
+		table = template.add_table(rows=3, cols=3)
+		table.rows[0].cells[0].text = "{{ eq_name }} {{ eq_ranges }} {{ eq_code }}"
+		table.rows[1].cells[0].text = "{{ eq_name }} {{ eq_verification }} {{ eq_code }}"
+		table.rows[2].cells[0].text = "{{ eq_name }} {{ eq_specs }} {{ eq_code }}"
+		directory = Path(tempfile.mkdtemp())
+		self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+		template.save(directory / "t.docx")
+
+		render_protocol_docx(
+			directory / "t.docx", directory / "out.docx",
+			{"equipment_rows": build_equipment_rows(self.protocol)},
+		)
+
+		text = "\n".join(
+			cell.text for table in Document(directory / "out.docx").tables for row in table.rows for cell in row.cells
+		)
+		self.assertIn("Рулетка RGK R-5", text)
+		self.assertIn("№ ВО021-\n№ ВО040", text)
+		self.assertIn("Для ограждения", text)
+		self.assertNotIn("СИ099", text)
+		self.assertNotIn("{{", text)
+
+	def test_equipment_conditions_apply_only_when_requested(self):
+		EquipmentVerification.objects.all().delete()
+		Equipment.objects.all().delete()
+		Equipment.objects.create(code="СИ003", name="Дымомер", kind="si", exclude_petrol=True)
+		Equipment.objects.create(code="СИ005", name="Газоанализатор", kind="si", exclude_diesel=True)
+		Equipment.objects.create(code="ВО081", name="Усилитель связи", kind="vo", exclude_without_glonass=True)
+		measurement = {"fuel_type": "petrol", "mileage_km": 100000, "glonass_button_present": True}
+		ProtocolMeasurement.objects.update_or_create(protocol=self.protocol, defaults=measurement)
+
+		def names(apply_conditions=True):
+			rows = build_equipment_rows(self.protocol, apply_conditions=apply_conditions)
+			return {row["eq_name"] for kind in rows.values() for row in kind}
+
+		self.assertEqual(names(), {"Газоанализатор", "Усилитель связи"})
+
+		ProtocolMeasurement.objects.filter(protocol=self.protocol).update(
+			fuel_type="diesel", glonass_button_present=False,
+		)
+		self.assertEqual(names(), {"Дымомер"})
+		self.assertEqual(names(apply_conditions=False), {"Дымомер", "Газоанализатор", "Усилитель связи"})
 
 	def test_generate_requires_exhaust_pipe_protrusion_measurement(self):
 		self.client.force_authenticate(user=self.measurer)
@@ -1703,6 +1769,7 @@ class ProtocolFileStorageTests(TestCase):
 		templates_dir = self.temp / "templates"
 		templates_dir.mkdir()
 		self.make_document_templates(templates_dir)
+		self.add_current_equipment_verification()
 
 		response, _ = self.generate_documents(templates_dir)
 		self.assertEqual(response.status_code, 200)
@@ -2013,6 +2080,9 @@ class EquipmentVerificationTests(TestCase):
 		director.groups.add(Group.objects.get_or_create(name="executive_director")[0])
 		self.client.force_authenticate(user=director)
 		today = timezone.localdate()
+		# Старая из setUp должна действовать сегодня и начинаться раньше остальных.
+		self.old.start_date = today - timedelta(days=60)
+		self.old.save(update_fields=["start_date"])
 		# Еще три поверки, действующие сегодня (вместе со старой из setUp — четыре).
 		first, second, third = (
 			EquipmentVerification.objects.create(
@@ -2290,7 +2360,7 @@ class ProtocolRoundingTests(SimpleTestCase):
 
 	def test_template_sides_and_protrusion_result(self):
 		document = zipfile.ZipFile(
-			Path(__file__).parent / "templates" / "protocol_template.docx"
+			Path(__file__).parent / "templates" / "protocol_template_v2.docx"
 		).read("word/document.xml").decode("utf-8")
 		text = re.sub(r"<[^>]+>", "", document)
 
@@ -2304,7 +2374,7 @@ class ProtocolRoundingTests(SimpleTestCase):
 					f"Правая нижняя граница:{{{{ {prefix}_lower_point_value }}}}", text)
 				self.assertIn(
 					f"Правая верхняя граница:{{{{ {prefix}_upper_point_value }}}}", text)
-		self.assertIn("{{ a_16_9_other_protrusion_result }}", text)
+		self.assertIn("{{ a_16_9_other_protrusion_value_with_unit }}", text)
 		self.assertNotIn("a_16_9_other_protrusion_uncertainty", text)
 
 

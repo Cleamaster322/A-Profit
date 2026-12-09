@@ -22,10 +22,14 @@ from .equipment_verification import (
     protocol_sample_date,
 )
 from .evaluation_sheet import build_evaluation_context
+from .equipment_document import build_equipment_rows
 from .tech_record_table import render_tech_record_table
 from .xlsx_renderer import render_xlsx
 
 TEMPLATES_DIR = Path(settings.BASE_DIR) / "cars" / "templates"
+
+# В техзаписи оборудование выводится целиком, без условий протокола.
+DOCUMENTS_WITHOUT_EQUIPMENT_CONDITIONS = {"Техзапись"}
 
 # Документы, которые кнопка «Сформировать» собирает в папку протокола.
 # Количество страниц через Word считается только для протоколов: в их шаблонах
@@ -51,9 +55,10 @@ EXCEL_DOCUMENTS = [
 ]
 
 
-def build_document_context(protocol):
+def build_document_context(protocol, apply_equipment_conditions=True):
     context = build_protocol_docx_context(protocol)
     add_protocol_placeholder_aliases(context)
+    context["equipment_rows"] = build_equipment_rows(protocol, apply_conditions=apply_equipment_conditions)
     return context
 
 
@@ -128,11 +133,15 @@ def generate_protocol_documents(protocol, allow_missing_verifications=False):
             result["skipped"].append(f"{title} (нет шаблона {template_name})")
             continue
 
+        document_context = dict(base_context)
+        if title in DOCUMENTS_WITHOUT_EQUIPMENT_CONDITIONS:
+            document_context["equipment_rows"] = build_equipment_rows(protocol, apply_conditions=False)
+
         try:
             output_path = render_document(
                 template_path,
                 protocol_document_path(protocol, title),
-                dict(base_context),
+                document_context,
                 count_pages,
             )
         except ProtocolFileBusyError as error:

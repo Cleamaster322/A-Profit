@@ -16,6 +16,14 @@ from django.utils import timezone
 
 EXPIRING_DAYS = 14
 
+EQUIPMENT_KIND_ORDER = {'si': 0, 'io': 1, 'vo': 2}
+
+
+def equipment_sort_key(equipment):
+    """Порядок оборудования везде: сначала СИ, затем ИО, затем ВО, внутри вида — по числу в инв. №."""
+    digits = re.sub(r"\D", "", equipment.code or "")
+    return EQUIPMENT_KIND_ORDER.get(equipment.kind, 9), int(digits) if digits else 0, equipment.id or 0
+
 
 class MissingVerificationError(Exception):
     """Нет действующей поверки на дату отбора: протокол выпускать нельзя (кроме admin)."""
@@ -157,7 +165,7 @@ def chosen_verifications(protocol, allow_missing=True):
     pinned = getattr(protocol, "pinned_verifications", None) or {}
     rows = []
 
-    for equipment in Equipment.objects.prefetch_related('verifications'):
+    for equipment in Equipment.objects.filter(is_active=True).exclude(kind='vo').prefetch_related('verifications'):
         verifications = list(equipment.verifications.all())
         by_id = {item.id: item for item in verifications}
         verification = by_id.get(pinned.get(equipment.code))

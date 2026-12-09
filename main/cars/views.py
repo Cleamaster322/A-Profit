@@ -81,6 +81,7 @@ from .services.equipment_verification import (
     MissingVerificationError,
     VerificationNotActiveError,
     build_equipment_verification_values,
+    equipment_sort_key,
     protocol_sample_date,
     protocols_with_pinned,
     use_verification_now,
@@ -91,6 +92,7 @@ from .services.protocol_docx_generator import generate_protocol_docx, generate_p
 from .services.protocol_storage import (
     COMPLETED,
     IN_PROGRESS,
+    ProtocolFileBusyError,
     ProtocolStorageError,
     create_protocol_dir,
     delete_photo_file,
@@ -3255,7 +3257,10 @@ def get_equipment_verifications(request):
         return Response(status=status.HTTP_403_FORBIDDEN)
 
     today = timezone.localdate()
-    equipment = Equipment.objects.prefetch_related('verifications')
+    equipment = sorted(
+        Equipment.objects.filter(is_active=True).exclude(kind='vo').prefetch_related('verifications'),
+        key=equipment_sort_key,
+    )
     return Response([equipment_payload(item, today) for item in equipment])
 
 

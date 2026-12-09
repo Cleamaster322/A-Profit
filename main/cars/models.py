@@ -903,15 +903,33 @@ class ProtocolFormSettings(models.Model):
 # =========================
 
 class Equipment(models.Model):
-    """Средства измерения (СИ) и испытательное оборудование (ИО) из таблиц протокола и техзаписи."""
+    """СИ, ИО и вспомогательное оборудование (ВО) из таблиц протокола и техзаписи. У ВО поверок нет."""
     KIND_CHOICES = [
         ('si', 'Средство измерения'),
         ('io', 'Испытательное оборудование'),
+        ('vo', 'Вспомогательное оборудование'),
     ]
 
-    code = models.CharField('Инв. №', max_length=10, unique=True)  # «СИ035», «ИО007»
+    code = models.CharField('Инв. №', max_length=10, unique=True)  # «СИ035», «ИО007», «ВО021»
+    # Для диапазона ВО («№ ВО021-№ ВО040») — последний номер, иначе пусто.
+    code_end = models.CharField('Инв. № конца диапазона', max_length=10, blank=True, default='')
     name = models.CharField('Наименование', max_length=255)
+    # Текст ячейки «Наименование» в документах (с переносами строк); пусто — берется name.
+    document_name = models.TextField('Наименование в документах', blank=True, default='')
     kind = models.CharField('Тип', max_length=2, choices=KIND_CHOICES)
+    ranges = models.TextField('Диапазон измерений (СИ)', blank=True, default='')
+    accuracy = models.TextField('Класс точности, погрешность (СИ)', blank=True, default='')
+    specs = models.TextField('Технические характеристики (ИО) / назначение (ВО)', blank=True, default='')
+    is_active = models.BooleanField('Используется', default=True)
+    # Условия протокола, при которых оборудование не попадает в список протокола.
+    exclude_petrol = models.BooleanField('Не включать: бензин (в т.ч. гибрид)', default=False)
+    exclude_diesel = models.BooleanField('Не включать: дизель (в т.ч. гибрид)', default=False)
+    exclude_electric = models.BooleanField('Не включать: электромобиль', default=False)
+    exclude_low_mileage = models.BooleanField('Не включать: пробег менее 3000 км', default=False)
+    exclude_foot_or_electric_parking_brake = models.BooleanField(
+        'Не включать: ножной или электрический ручник', default=False,
+    )
+    exclude_without_glonass = models.BooleanField('Не включать: нет кнопки ГЛОНАСС (УВЭОС)', default=False)
     sort_order = models.PositiveIntegerField('Порядок в таблице', default=0)
 
     class Meta:

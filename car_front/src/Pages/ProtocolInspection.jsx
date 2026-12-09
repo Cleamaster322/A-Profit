@@ -1634,6 +1634,21 @@ function ProtocolInspection({measurementMode = false}) {
             ...(name === "tire_marking_front"
                 ? {tire_marking_rear: normalizedValue}
                 : {}),
+            ...(name === "tire_depth_fl_mm"
+                ? {
+                    tire_depth_fr_mm: normalizedValue,
+                    tire_depth_rl_mm: normalizedValue,
+                    tire_depth_rr_mm: normalizedValue,
+                }
+                : {}),
+            // Ручка багажника не копируется.
+            ...(name === "protruding_elements_front_left_mm"
+                ? {
+                    protruding_elements_front_right_mm: normalizedValue,
+                    protruding_elements_rear_left_mm: normalizedValue,
+                    protruding_elements_rear_right_mm: normalizedValue,
+                }
+                : {}),
             ...(name === "turn_signal_frequency_hz"
                 ? {turn_signal_frequency_per_min: value ? String(Number(value) * 60) : ""}
                 : {}),
