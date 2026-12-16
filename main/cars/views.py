@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 import mimetypes
 import shutil
 import tempfile
@@ -26,6 +27,7 @@ from pathlib import Path
 
 from django.conf import settings
 
+from .employee_names import format_employee_full_name, format_employee_short_name
 from .models import (
     Brand,
     Model,
@@ -131,23 +133,17 @@ def notify_protocol_status_changed(protocol):
 
     if protocol.locked_by:
         locked_by_full_name = (
-            f"{protocol.locked_by.last_name} {protocol.locked_by.first_name}"
-            .strip()
+            format_employee_short_name(protocol.locked_by)
+            or protocol.locked_by.username
         )
-
-        if not locked_by_full_name:
-            locked_by_full_name = protocol.locked_by.username
 
     cancelled_by_full_name = None
 
     if protocol.cancelled_by:
         cancelled_by_full_name = (
-            f"{protocol.cancelled_by.last_name} {protocol.cancelled_by.first_name}"
-            .strip()
+            format_employee_short_name(protocol.cancelled_by)
+            or protocol.cancelled_by.username
         )
-
-        if not cancelled_by_full_name:
-            cancelled_by_full_name = protocol.cancelled_by.username
 
     async_to_sync(channel_layer.group_send)(
         "protocols",
@@ -1452,7 +1448,11 @@ def delete_car_data(request, pk):
 def get_all_protocols(request):
     try:
         release_expired_protocol_locks()
-        queryset = Protocol.objects.all().order_by('-created_at')
+        queryset = (
+            Protocol.objects
+            .select_related('locked_by__employee_profile', 'cancelled_by__employee_profile')
+            .order_by('-created_at')
+        )
 
         if is_measurer_request(request):
             queryset = queryset.filter(user_id=request.user.id)
@@ -2467,6 +2467,38 @@ def get_protocol_photos(request, protocol_id):
         return internal_server_error()
 
 
+def photo_upload_delay_error(protocol, photo_type):
+    stand_test_order = PHOTO_SLOT_ORDER['stand_test_photo']
+    photo_order = PHOTO_SLOT_ORDER.get(photo_type)
+    if photo_order is None or photo_order <= stand_test_order:
+        return None
+
+    stand_photo = protocol.photos.filter(
+        photo_type='stand_test_photo',
+    ).order_by('-created_at', '-id').first()
+    if stand_photo is None:
+        return {
+            'detail': 'Сначала загрузите фото №22 «Испытания на тормозном стенде».',
+            'code': 'photo_upload_wait',
+            'errors': {},
+            'retry_after_seconds': None,
+        }
+
+    available_at = stand_photo.created_at + timedelta(minutes=6)
+    remaining_seconds = (available_at - timezone.now()).total_seconds()
+    if remaining_seconds <= 0:
+        return None
+
+    retry_after_seconds = math.ceil(remaining_seconds)
+    return {
+        'detail': f'Загрузка фото 23–31 будет доступна через {retry_after_seconds} сек.',
+        'code': 'photo_upload_wait',
+        'errors': {},
+        'available_at': available_at.isoformat(),
+        'retry_after_seconds': retry_after_seconds,
+    }
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def create_protocol_photo(request, protocol_id):
@@ -2509,6 +2541,10 @@ def create_protocol_photo(request, protocol_id):
                 {'photo_type': 'Недопустимый тип фото'},
                 status=status.HTTP_400_BAD_REQUEST
             )
+
+        delay_error = photo_upload_delay_error(protocol, photo_type)
+        if delay_error:
+            return Response(delay_error, status=status.HTTP_400_BAD_REQUEST)
 
         # Одно фото на слот: новое заменяет старое.
         old_photos = ProtocolPhoto.objects.filter(
@@ -2892,6 +2928,7 @@ def get_all_users(request):
 
         queryset = (
             User.objects
+            .select_related('employee_profile')
             .filter(
                 is_superuser=False,
                 is_active=True,
@@ -2902,6 +2939,34 @@ def get_all_users(request):
         serializer = UserSerializer(queryset, many=True)
         return Response(serializer.data)
 
+    except Exception:
+        logger.exception('Unhandled exception in cars API')
+        return internal_server_error()
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_measurers(request):
+    try:
+        queryset = (
+            User.objects
+            .select_related('employee_profile')
+            .filter(
+                groups__name__in=['measurer', 'manager'],
+                is_active=True,
+                is_superuser=False,
+            )
+            .exclude(first_name='', last_name='')
+            .distinct()
+            .order_by('last_name', 'first_name', 'id')
+        )
+        return Response([
+            {
+                'id': employee.id,
+                'full_name': format_employee_full_name(employee),
+            }
+            for employee in queryset
+        ])
     except Exception:
         logger.exception('Unhandled exception in cars API')
         return internal_server_error()

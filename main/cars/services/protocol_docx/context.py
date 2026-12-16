@@ -1,6 +1,7 @@
 from django.core.exceptions import ObjectDoesNotExist
 from django.utils import timezone
 
+from ...employee_names import format_employee_short_name
 from ...photo_slots import PHOTO_SLOT_TITLES, slot_photos
 from ..protocol_storage import photo_absolute_path
 from .applicability import build_applicability_values
@@ -91,6 +92,12 @@ def build_owner_full_name(protocol):
         for value in parts
         if value
     )
+
+
+def build_expert_full_name(expert):
+    if expert is None:
+        return ""
+    return format_employee_short_name(expert)
 
 
 def build_manufacturer_info(protocol):
@@ -1818,6 +1825,8 @@ def build_protocol_docx_context(protocol):
         # Дата протокола — первое «Сформировать»; в предпросмотре до него — сегодняшняя.
         "test_date": fmt_date(protocol_test_date(protocol)),
         "protocol_page_count": "",
+        "expert_1_full_name": build_expert_full_name(getattr(protocol, "expert_1", None)),
+        "expert_2_full_name": build_expert_full_name(getattr(protocol, "expert_2", None)),
 
         # =========================
         # Таблица 1.1

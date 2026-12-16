@@ -26,8 +26,10 @@ import {
     readPhotoCaptureMarker,
     savePhotoCaptureMarker,
 } from "./photoCaptureMarker";
+import {isElectricVehicle, isLowMileageVehicle} from "./electricVehicleFields.js";
 
 const imageAccept = "image/*";
+const delayedPhotoUploadMs = 6 * 60 * 1000;
 
 const invisibleInputSx = {
     position: "fixed",
@@ -114,6 +116,7 @@ export function ProtocolPhotoImage({ fileUrl, alt, sx }) {
 function ProtocolInspectionPhotos({
     protocolId,
     group,
+    form = {},
     slots = [],
     photos = [],
     setPhotos,
@@ -131,9 +134,32 @@ function ProtocolInspectionPhotos({
     const fileInputRefs = useRef({});
     const cameraInputRefs = useRef({});
 
+    const electric = isElectricVehicle(form);
+    const lowMileage = isLowMileageVehicle(form);
+    const glonassPresent = form.glonass_button_present === "true";
+    const delayedPhotoTypes = useMemo(() => {
+        const standTestIndex = slots.findIndex((slot) => slot.photo_type === "stand_test_photo");
+        return standTestIndex < 0
+            ? new Set()
+            : new Set(slots.slice(standTestIndex + 1).map((slot) => slot.photo_type));
+    }, [slots]);
     const groupSlots = useMemo(
-        () => slots.filter((slot) => slot.group === group),
-        [slots, group]
+        () => slots.filter((slot) => {
+            if (slot.group !== group) {
+                return false;
+            }
+
+            if (slot.photo_type === "emergency_call_photo" && !glonassPresent) {
+                return false;
+            }
+
+            if (electric && slot.photo_type === "noise_test_photo") {
+                return false;
+            }
+
+            return !(lowMileage && slot.photo_type === "gas_test_photo");
+        }),
+        [slots, group, electric, lowMileage, glonassPresent]
     );
 
     const photosByType = useMemo(() => {
@@ -146,6 +172,42 @@ function ProtocolInspectionPhotos({
 
         return result;
     }, [photos]);
+    const standTestPhoto = photosByType.stand_test_photo;
+    const standTestUploadedAt = standTestPhoto?.created_at
+        ? Date.parse(standTestPhoto.created_at)
+        : null;
+    const hasVisibleDelayedSlots = groupSlots.some((slot) => delayedPhotoTypes.has(slot.photo_type));
+    const [clockTime, setClockTime] = useState(() => Date.now());
+    const hasValidStandTestTimestamp = Number.isFinite(standTestUploadedAt);
+    const unlockAt = hasValidStandTestTimestamp
+        ? standTestUploadedAt + delayedPhotoUploadMs
+        : null;
+    const remainingDelaySeconds = unlockAt === null
+        ? null
+        : Math.max(0, Math.ceil((unlockAt - clockTime) / 1000));
+
+    useEffect(() => {
+        if (!hasVisibleDelayedSlots || unlockAt === null) {
+            return undefined;
+        }
+
+        let intervalId;
+        const updateClock = () => {
+            const currentTime = Date.now();
+            setClockTime(currentTime);
+            if (currentTime >= unlockAt) {
+                window.clearInterval(intervalId);
+            }
+        };
+
+        setClockTime(Date.now());
+        if (unlockAt <= Date.now()) {
+            return undefined;
+        }
+
+        intervalId = window.setInterval(updateClock, 1000);
+        return () => window.clearInterval(intervalId);
+    }, [hasVisibleDelayedSlots, unlockAt]);
 
     const getUploadErrorText = (err, defaultMessage) => {
         return (
@@ -301,11 +363,25 @@ function ProtocolInspectionPhotos({
                 </Alert>
             )}
 
+            {hasVisibleDelayedSlots && (
+                <Alert severity="info" sx={{ mb: 3, borderRadius: 0 }}>
+                    {!standTestPhoto
+                        ? "Сначала загрузите фото №22 «Испытания на тормозном стенде». Фото 23–31 пока заблокированы."
+                        : !hasValidStandTestTimestamp
+                            ? "Не удалось определить время загрузки фото №22. Обновите страницу."
+                            : remainingDelaySeconds > 0
+                                ? `После загрузки фото №22 до разблокировки фото 23–31 осталось ${Math.floor(remainingDelaySeconds / 60)} мин ${String(remainingDelaySeconds % 60).padStart(2, "0")} сек.`
+                                : "Ожидание завершено. Фото 23–31 можно загружать."}
+                </Alert>
+            )}
+
             <Grid container spacing={2}>
                 {groupSlots.map((slot) => {
                     const photo = photosByType[slot.photo_type];
                     const isUploading = uploadingType === slot.photo_type;
                     const isDeleting = photo && deletingId === photo.id;
+                    const isDelayBlocked = delayedPhotoTypes.has(slot.photo_type)
+                        && (!hasValidStandTestTimestamp || remainingDelaySeconds > 0);
 
                     return (
                         <Grid item xs={12} sm={6} md={4} key={slot.photo_type}>
@@ -375,6 +451,7 @@ function ProtocolInspectionPhotos({
                                         style={invisibleInputSx}
                                         type="file"
                                         accept={imageAccept}
+                                        disabled={isDelayBlocked}
                                         onChange={(event) => handlePhotoUpload(event, slot)}
                                     />
 
@@ -386,13 +463,14 @@ function ProtocolInspectionPhotos({
                                         type="file"
                                         accept={imageAccept}
                                         capture="environment"
+                                        disabled={isDelayBlocked}
                                         onChange={(event) => handlePhotoUpload(event, slot)}
                                     />
 
                                     <Button
                                         variant="contained"
                                         size="small"
-                                        disabled={isUploading}
+                                        disabled={isUploading || isDelayBlocked}
                                         onClick={() =>
                                             openInput(fileInputRefs.current[slot.photo_type])
                                         }
@@ -412,7 +490,7 @@ function ProtocolInspectionPhotos({
                                     <Button
                                         variant="outlined"
                                         size="small"
-                                        disabled={isUploading}
+                                        disabled={isUploading || isDelayBlocked}
                                         onClick={() =>
                                             openCamera(
                                                 cameraInputRefs.current[slot.photo_type],

@@ -24,6 +24,7 @@ import MenuItem from "@mui/material/MenuItem";
 import TextField from "@mui/material/TextField";
 
 import ProtocolInspectionHeader from "../Features/ProtocolInspection/ProtocolInspectionHeader.jsx";
+import ProtocolInspectionExperts from "../Features/ProtocolInspection/ProtocolInspectionExperts.jsx";
 import {calculateBrakeMetrics, validateBrakeMetrics} from "../Features/ProtocolInspection/brakeCalculations.js";
 import ProtocolInspectionConditions from "../Features/ProtocolInspection/ProtocolInspectionConditions.jsx";
 import ProtocolInspectionPhotos from "../Features/ProtocolInspection/ProtocolInspectionPhotos.jsx";
@@ -129,6 +130,8 @@ const initialForm = {
     revision_comment: "",
     owner_full_name: "",
     owner_address: "",
+    expert_1: "",
+    expert_2: "",
     owner_legal_entity: "",
     owner_requisites: "",
     manufacturer_info: "",
@@ -165,6 +168,7 @@ const initialForm = {
     wheel_formula: "",
     mufflers_count: "",
     seats_count: "",
+    double_leaf_door_present: "",
     side_steps_present: "",
 
     engine_model: "",
@@ -1006,6 +1010,8 @@ function mapProtocolToForm(data) {
         header_document_selections: Array.isArray(protocol.header_document_selections)
             ? protocol.header_document_selections
             : [],
+        expert_1: protocol.expert_1 == null ? "" : String(protocol.expert_1),
+        expert_2: protocol.expert_2 == null ? "" : String(protocol.expert_2),
 
         ambient_temp_c: toFormValue(testConditions.ambient_temperature_c, testConditionsDashFields, "ambient_temperature_c"),
         ambient_humidity_pct: toFormValue(testConditions.relative_humidity_pct, testConditionsDashFields, "relative_humidity_pct"),
@@ -1041,6 +1047,7 @@ function mapProtocolToForm(data) {
         wheel_formula: toFormValue(measurement.wheel_formula, measurementDashFields, "wheel_formula"),
         mufflers_count: toFormValue(measurement.mufflers_count, measurementDashFields, "mufflers_count"),
         seats_count: toFormValue(measurement.seats_count, measurementDashFields, "seats_count"),
+        double_leaf_door_present: booleanToSelect(measurement.double_leaf_door_present),
         side_steps_present: booleanToSelect(measurement.steps_present),
 
         engine_model: toFormValue(measurement.engine_model, measurementDashFields, "engine_model"),
@@ -1201,6 +1208,8 @@ function buildProtocolPayload(form) {
         owner_first_name: null,
         owner_middle_name: null,
         owner_address: emptyToNull(form.owner_address) || "",
+        expert_1: emptyToNull(form.expert_1),
+        expert_2: emptyToNull(form.expert_2),
         owner_legal_entity: emptyToNull(form.owner_legal_entity),
         owner_requisites: emptyToNull(form.owner_requisites),
         manufacturer_info: emptyToNull(form.manufacturer_info),
@@ -1268,6 +1277,7 @@ function buildMeasurementPayload(form, dromMassKg = form.vehicle_weight_kg) {
         wheel_formula: emptyToNull(form.wheel_formula),
         mufflers_count: emptyToNull(form.mufflers_count),
         seats_count: emptyToNull(form.seats_count),
+        double_leaf_door_present: stringToBooleanOrNull(form.double_leaf_door_present),
         steps_present: stringToBooleanOrNull(form.side_steps_present),
 
         engine_model: emptyToNull(form.engine_model),
@@ -1472,6 +1482,7 @@ function ProtocolInspection({measurementMode = false}) {
     const currentProtocolId = id;
 
     const [form, setForm] = useState(initialForm);
+    const [measurers, setMeasurers] = useState([]);
     const [photos, setPhotos] = useState([]);
     const [photoSlots, setPhotoSlots] = useState([]);
     // Оборудование без действующей поверки на дату отбора: {sample_date, missing: [{code, name}]}.
@@ -1639,6 +1650,13 @@ function ProtocolInspection({measurementMode = false}) {
                     tire_depth_fr_mm: normalizedValue,
                     tire_depth_rl_mm: normalizedValue,
                     tire_depth_rr_mm: normalizedValue,
+                }
+                : {}),
+            ...(name === "bumper_to_body_distance_front_left_mm"
+                ? {
+                    bumper_to_body_distance_front_right_mm: normalizedValue,
+                    bumper_to_body_distance_rear_left_mm: normalizedValue,
+                    bumper_to_body_distance_rear_right_mm: normalizedValue,
                 }
                 : {}),
             // Ручка багажника не копируется.
@@ -1820,6 +1838,32 @@ function ProtocolInspection({measurementMode = false}) {
             setErrorMessage("Не передан ID протокола");
         }
     }, [id, loadProtocol]);
+
+    useEffect(() => {
+        let cancelled = false;
+
+        const loadMeasurers = async () => {
+            try {
+                const response = await api.get("/cars/get-measurers/");
+                if (!Array.isArray(response.data)) {
+                    throw new Error("Сервер вернул некорректный список замерщиков");
+                }
+                if (!cancelled) {
+                    setMeasurers(response.data);
+                }
+            } catch (error) {
+                console.error("Ошибка загрузки списка замерщиков:", error);
+                if (!cancelled) {
+                    setErrorMessage(getApiErrorMessage(error, "Не удалось загрузить список замерщиков"));
+                }
+            }
+        };
+
+        loadMeasurers();
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     useEffect(() => {
         if (!form.configuration_id) {
@@ -2467,6 +2511,7 @@ function ProtocolInspection({measurementMode = false}) {
     const commonSectionProps = {
         form,
         handleChange,
+        measurers,
         measurementMode,
         dromMassKg,
         textFieldSx,
@@ -3135,6 +3180,10 @@ function ProtocolInspection({measurementMode = false}) {
                         </Alert>
                     )}
 
+                    <ProtocolInspectionExperts
+                        {...commonSectionProps}
+                    />
+
                     {!measurementMode && ["operator", "revision"].includes(form.status) && (
                         <Box
                             sx={{
@@ -3180,21 +3229,30 @@ function ProtocolInspection({measurementMode = false}) {
                         </Box>
                     )}
 
+                    {renderPhotoGroup("after_header")}
+
+                    <Box ref={lightsGeometryRef}>
+                        <BlockError message={blockErrors.lightsGeometry}/>
+                        <ProtocolInspectionLightsGeometry {...commonSectionProps} />
+                    </Box>
+
+                    {renderPhotoGroup("after_lights_geometry")}
+
                     <Box ref={conditionsRef}>
                         <BlockError message={blockErrors.conditions}/>
                         <ProtocolInspectionConditions {...commonSectionProps} />
                     </Box>
 
-                    {renderPhotoGroup("after_conditions")}
+                    <Box ref={engineRef}>
+                        <BlockError message={blockErrors.engine}/>
+                        <ProtocolInspectionEngine {...commonSectionProps} />
+                    </Box>
+
+                    {renderPhotoGroup("after_engine")}
 
                     <Box ref={vehicleRef}>
                         <BlockError message={blockErrors.vehicle}/>
                         <ProtocolInspectionVehicle {...commonSectionProps} />
-                    </Box>
-
-                    <Box ref={engineRef}>
-                        <BlockError message={blockErrors.engine}/>
-                        <ProtocolInspectionEngine {...commonSectionProps} />
                     </Box>
 
                     <Box ref={steeringTransmissionRef}>
@@ -3203,6 +3261,7 @@ function ProtocolInspection({measurementMode = false}) {
                     </Box>
 
                     {renderPhotoGroup("after_steering_transmission")}
+                    {renderPhotoGroup("after_gas_test")}
 
                     <Box ref={brakesRef}>
                         <BlockError message={blockErrors.brakes}/>
@@ -3216,17 +3275,14 @@ function ProtocolInspection({measurementMode = false}) {
                         <ProtocolInspectionLightsMain {...commonSectionProps} />
                     </Box>
 
-                    <Box ref={lightsGeometryRef}>
-                        <BlockError message={blockErrors.lightsGeometry}/>
-                        <ProtocolInspectionLightsGeometry {...commonSectionProps} />
-                    </Box>
-
-                    {renderPhotoGroup("after_lights_geometry")}
+                    {renderPhotoGroup("after_lights_main")}
 
                     <Box ref={miscRef}>
                         <BlockError message={blockErrors.misc}/>
                         <ProtocolInspectionMisc {...commonSectionProps} />
                     </Box>
+
+                    {renderPhotoGroup("after_misc")}
 
                     {/* Доп. фото для оператора: не попадают в протокол. */}
                     {currentProtocolId && (

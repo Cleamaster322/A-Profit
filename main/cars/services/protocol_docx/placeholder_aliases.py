@@ -56,7 +56,7 @@ def add_protocol_placeholder_aliases(context):
 
     aliases = {}
     for source_name, canonical_name in placeholder_aliases.items():
-        aliases[canonical_name] = context[source_name]
+        aliases[canonical_name] = context.get(canonical_name, context[source_name])
 
     conclusion_source = "rear_fog_a_8_13_2_conclusion"
     if conclusion_source in context:

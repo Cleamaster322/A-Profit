@@ -186,6 +186,20 @@ def build_applicability_values(protocol, measurement, light, dynamic_values):
         if status is not None:
             set_value(code, status)
 
+    double_leaf_door_present = getattr(measurement, "double_leaf_door_present", None)
+    if double_leaf_door_present is True:
+        set_value("a_13_14", "соответствует")
+        values["result_a_13_14_conclusion"] = (
+            "Соответствует требованиям ТР ТС 018/2011 "
+            "Приложение №4 п.3.2.14"
+        )
+    elif double_leaf_door_present is False:
+        set_value("a_13_14", reason("a_13_14"))
+        values["result_a_13_14_conclusion"] = "-"
+    else:
+        set_value("a_13_14", "не указано")
+        values["result_a_13_14_conclusion"] = "-"
+
     full_result_keys = {
         "a_8_10_1": "full_result_a_8_10_1",
         "a_8_10_2": "full_result_a_8_10_2",

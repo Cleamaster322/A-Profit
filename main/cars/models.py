@@ -27,6 +27,16 @@ class DashFieldsMixin(models.Model):
         abstract = True
 
 
+class EmployeeProfile(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='employee_profile',
+    )
+    middle_name = models.CharField('Отчество', max_length=150, blank=True)
+    has_middle_name = models.BooleanField('Есть отчество', default=False)
+
+
 # =========================
 # Автомобильный справочник
 # =========================
@@ -243,6 +253,22 @@ class Protocol(DashFieldsMixin, models.Model):
         db_column="locked_at",
     )
 
+    expert_1 = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="protocols_as_expert_1",
+        verbose_name="Эксперт ИЛ 1",
+    )
+    expert_2 = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="protocols_as_expert_2",
+        verbose_name="Эксперт ИЛ 2",
+    )
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -429,6 +455,7 @@ class ProtocolMeasurement(DashFieldsMixin, models.Model):
     wheel_formula = models.CharField(max_length=20, choices=WHEEL_FORMULA_CHOICES, blank=True, null=True)
     mufflers_count = models.IntegerField(blank=True, null=True)
     seats_count = models.CharField(max_length=50, blank=True, null=True)
+    double_leaf_door_present = models.BooleanField(blank=True, null=True)
     steps_present = models.BooleanField(blank=True, null=True)
     pneumatic_suspension_present = models.BooleanField(blank=True, null=True)
 

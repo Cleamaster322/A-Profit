@@ -8,6 +8,8 @@ import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 import TextField from "@mui/material/TextField";
 import Button from "@mui/material/Button";
+import Checkbox from "@mui/material/Checkbox";
+import FormControlLabel from "@mui/material/FormControlLabel";
 import Alert from "@mui/material/Alert";
 import Grid from "@mui/material/Grid";
 import Chip from "@mui/material/Chip";
@@ -103,6 +105,12 @@ function getErrorText(error) {
         return Array.isArray(data.email) ? data.email.join(" ") : data.email;
     }
 
+    if (data.middle_name) {
+        return Array.isArray(data.middle_name)
+            ? data.middle_name.join(" ")
+            : data.middle_name;
+    }
+
     if (data.error) {
         return data.error;
     }
@@ -126,6 +134,8 @@ function Employees() {
         passwordRepeat: "",
         first_name: "",
         last_name: "",
+        middle_name: "",
+        has_middle_name: false,
         email: "",
         role: "measurer",
     });
@@ -138,6 +148,8 @@ function Employees() {
     const [editForm, setEditForm] = useState({
         first_name: "",
         last_name: "",
+        middle_name: "",
+        has_middle_name: false,
         email: "",
         role: "measurer",
         new_password: "",
@@ -152,12 +164,17 @@ function Employees() {
     const editingUser = users.find((user) => user.id === editUserId) || null;
 
     const handleChange = (event) => {
-        const {name, value} = event.target;
+        const {name, value, type, checked} = event.target;
 
-        setForm((prev) => ({
-            ...prev,
-            [name]: value,
-        }));
+        setForm((prev) => {
+            const nextValue = type === "checkbox" ? checked : value;
+
+            return {
+                ...prev,
+                [name]: nextValue,
+                ...(name === "has_middle_name" && !checked ? {middle_name: ""} : {}),
+            };
+        });
     };
 
     const loadPageData = async () => {
@@ -218,6 +235,11 @@ function Employees() {
             return;
         }
 
+        if (form.has_middle_name && !form.middle_name.trim()) {
+            setErrorMessage("Введите отчество или снимите флажок «Есть отчество»");
+            return;
+        }
+
         try {
             setCreating(true);
 
@@ -226,6 +248,8 @@ function Employees() {
                 password,
                 first_name: form.first_name.trim(),
                 last_name: form.last_name.trim(),
+                middle_name: form.has_middle_name ? form.middle_name.trim() : "",
+                has_middle_name: form.has_middle_name,
                 email: form.email.trim(),
                 role: form.role,
             });
@@ -236,6 +260,8 @@ function Employees() {
                 passwordRepeat: "",
                 first_name: "",
                 last_name: "",
+                middle_name: "",
+                has_middle_name: false,
                 email: "",
                 role: "measurer",
             });
@@ -306,6 +332,8 @@ function Employees() {
         setEditForm({
             first_name: user.first_name || "",
             last_name: user.last_name || "",
+            middle_name: user.middle_name || "",
+            has_middle_name: Boolean(user.has_middle_name),
             email: user.email || "",
             role: user.role || "measurer",
             new_password: "",
@@ -318,6 +346,8 @@ function Employees() {
         setEditForm({
             first_name: "",
             last_name: "",
+            middle_name: "",
+            has_middle_name: false,
             email: "",
             role: "measurer",
             new_password: "",
@@ -326,12 +356,17 @@ function Employees() {
     };
 
     const handleEditChange = (event) => {
-        const {name, value} = event.target;
+        const {name, value, type, checked} = event.target;
 
-        setEditForm((prev) => ({
-            ...prev,
-            [name]: value,
-        }));
+        setEditForm((prev) => {
+            const nextValue = type === "checkbox" ? checked : value;
+
+            return {
+                ...prev,
+                [name]: nextValue,
+                ...(name === "has_middle_name" && !checked ? {middle_name: ""} : {}),
+            };
+        });
     };
 
     const handleUpdateUser = async (user) => {
@@ -343,12 +378,19 @@ function Employees() {
             return;
         }
 
+        if (editForm.has_middle_name && !editForm.middle_name.trim()) {
+            setErrorMessage("Введите отчество или снимите флажок «Есть отчество»");
+            return;
+        }
+
         try {
             setUpdating(true);
 
             const response = await api.patch(`/cars/users/${user.id}/update/`, {
                 first_name: editForm.first_name.trim(),
                 last_name: editForm.last_name.trim(),
+                middle_name: editForm.has_middle_name ? editForm.middle_name.trim() : "",
+                has_middle_name: editForm.has_middle_name,
                 email: editForm.email.trim(),
                 role: editForm.role,
                 new_password: editForm.new_password,
@@ -363,6 +405,8 @@ function Employees() {
             setEditForm({
                 first_name: "",
                 last_name: "",
+                middle_name: "",
+                has_middle_name: false,
                 email: "",
                 role: "measurer",
                 new_password: "",
@@ -574,6 +618,32 @@ function Employees() {
                                         <Grid item xs={12} sm={6} md={2}>
                                             <TextField
                                                 fullWidth
+                                                label="Отчество"
+                                                name="middle_name"
+                                                value={form.middle_name}
+                                                onChange={handleChange}
+                                                sx={textFieldSx}
+                                                disabled={!form.has_middle_name || creating}
+                                            />
+                                        </Grid>
+
+                                        <Grid item xs={12} sm={6} md={2}>
+                                            <FormControlLabel
+                                                control={(
+                                                    <Checkbox
+                                                        name="has_middle_name"
+                                                        checked={form.has_middle_name}
+                                                        onChange={handleChange}
+                                                        disabled={creating}
+                                                    />
+                                                )}
+                                                label="Есть отчество"
+                                            />
+                                        </Grid>
+
+                                        <Grid item xs={12} sm={6} md={2}>
+                                            <TextField
+                                                fullWidth
                                                 label="Email"
                                                 name="email"
                                                 type="email"
@@ -681,7 +751,7 @@ function Employees() {
                                                                 variant="body2"
                                                                 sx={{color: "text.secondary"}}
                                                             >
-                                                                {[user.last_name, user.first_name]
+                                                                {[user.last_name, user.first_name, user.middle_name]
                                                                     .filter(Boolean)
                                                                     .join(" ") || "ФИО не указано"}
                                                             </Typography>
@@ -982,6 +1052,28 @@ function Employees() {
                             onChange={handleEditChange}
                             disabled={updating}
                             sx={textFieldSx}
+                        />
+
+                        <TextField
+                            fullWidth
+                            label="Отчество"
+                            name="middle_name"
+                            value={editForm.middle_name}
+                            onChange={handleEditChange}
+                            disabled={!editForm.has_middle_name || updating}
+                            sx={textFieldSx}
+                        />
+
+                        <FormControlLabel
+                            control={(
+                                <Checkbox
+                                    name="has_middle_name"
+                                    checked={editForm.has_middle_name}
+                                    onChange={handleEditChange}
+                                    disabled={updating}
+                                />
+                            )}
+                            label="Есть отчество"
                         />
 
                         <TextField

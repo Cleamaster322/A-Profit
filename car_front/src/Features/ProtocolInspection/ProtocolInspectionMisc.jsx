@@ -137,10 +137,10 @@ function ProtocolInspectionMisc({
 
             <Grid container spacing={2} sx={{mb: 3}}>
                 {[
-                    ["bumper_to_body_distance_front_right_mm", "Спереди справа, мм"],
                     ["bumper_to_body_distance_front_left_mm", "Спереди слева, мм"],
-                    ["bumper_to_body_distance_rear_right_mm", "Сзади справа, мм"],
+                    ["bumper_to_body_distance_front_right_mm", "Спереди справа, мм"],
                     ["bumper_to_body_distance_rear_left_mm", "Сзади слева, мм"],
+                    ["bumper_to_body_distance_rear_right_mm", "Сзади справа, мм"],
                 ].map(([name, label]) => renderField({
                     form,
                     handleChange,

@@ -31,6 +31,7 @@ from .models import (
 	Brand,
 	CarData,
 	Configuration,
+	EmployeeProfile,
 	Generation,
 	Model,
 	Protocol,
@@ -46,11 +47,15 @@ from .models import (
 from .serializers import (
 	ProtocolCreateSerializer,
 	ConfigurationSerializer,
+	CreateUserSerializer,
+	ProtocolSerializer,
 	ProtocolBrakeSerializer,
 	ProtocolLightSerializer,
 	ProtocolMeasurementSerializer,
 	ProtocolPowerSupplySerializer,
 	ProtocolTestConditionSerializer,
+	UpdateUserSerializer,
+	UserSerializer,
 )
 from .services.protocol_docx.calculations import (
 	build_uncertainty_values,
@@ -75,6 +80,7 @@ from .services.protocol_docx.calculations import (
 	u_vehicle_height_mm,
 )
 from .services.evaluation_sheet import EVALUATION_ROWS, build_evaluation_context
+from .services.protocol_docx.context import build_expert_full_name
 from .services.tech_record_table import render_tech_record_table
 from .services.verification_notifications import (
 	send_daily_verification_status,
@@ -289,6 +295,125 @@ class ProtocolWorkflowTests(TestCase):
 		response = self.client.get(f"/cars/protocols/{self.protocol.id}/")
 
 		self.assertEqual(response.status_code, 403)
+
+	def test_get_measurers_returns_active_named_measurers_and_managers(self):
+		self.measurer.first_name = "Иван"
+		self.measurer.last_name = "Иванов"
+		self.measurer.save(update_fields=["first_name", "last_name"])
+		EmployeeProfile.objects.create(
+			user=self.measurer,
+			middle_name="Иванович",
+			has_middle_name=True,
+		)
+		self.other_measurer.first_name = "Анна"
+		self.other_measurer.last_name = "Петрова"
+		self.other_measurer.save(update_fields=["first_name", "last_name"])
+		self.manager.first_name = "Мария"
+		self.manager.last_name = "Руководитель"
+		self.manager.save(update_fields=["first_name", "last_name"])
+
+		inactive = self.create_user("inactive-measurer", "measurer")
+		inactive.is_active = False
+		inactive.first_name = "Неактивный"
+		inactive.last_name = "Замерщик"
+		inactive.save(update_fields=["is_active", "first_name", "last_name"])
+		self.operator.first_name = "Олег"
+		self.operator.last_name = "Оператор"
+		self.operator.save(update_fields=["first_name", "last_name"])
+
+		self.authenticate(self.measurer)
+		response = self.client.get("/cars/get-measurers/")
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(
+			{employee["id"]: employee["full_name"] for employee in response.data},
+			{
+				self.other_measurer.id: "Петрова Анна",
+				self.measurer.id: "Иванов Иван Иванович",
+				self.manager.id: "Руководитель Мария",
+			},
+		)
+
+	def test_employee_creation_and_update_saves_middle_name_and_checkbox(self):
+		create_serializer = CreateUserSerializer(data={
+			"username": "patronymic-user",
+			"password": "test-password",
+			"first_name": "Иван",
+			"last_name": "Иванов",
+			"middle_name": "Иванович",
+			"has_middle_name": True,
+			"role": "measurer",
+		})
+		self.assertTrue(create_serializer.is_valid(), create_serializer.errors)
+		employee = create_serializer.save()
+
+		employee_data = UserSerializer(employee).data
+		self.assertEqual(employee_data["middle_name"], "Иванович")
+		self.assertTrue(employee_data["has_middle_name"])
+
+		update_serializer = UpdateUserSerializer(
+			employee,
+			data={
+				"first_name": "Иван",
+				"last_name": "Иванов",
+				"middle_name": "",
+				"has_middle_name": False,
+				"role": "measurer",
+				"current_password": "test-password",
+			},
+			partial=True,
+			context={"request": SimpleNamespace(user=self.measurer)},
+		)
+		self.assertTrue(update_serializer.is_valid(), update_serializer.errors)
+		employee = update_serializer.save()
+
+		employee_data = UserSerializer(employee).data
+		self.assertEqual(employee_data["middle_name"], "")
+		self.assertFalse(employee_data["has_middle_name"])
+
+	def test_locked_protocol_name_uses_patronymic_initial(self):
+		self.measurer.first_name = "Иван"
+		self.measurer.last_name = "Иванов"
+		self.measurer.save(update_fields=["first_name", "last_name"])
+		EmployeeProfile.objects.create(
+			user=self.measurer,
+			middle_name="Иванович",
+			has_middle_name=True,
+		)
+		self.protocol.locked_by = self.measurer
+		self.protocol.save(update_fields=["locked_by"])
+
+		self.assertEqual(
+			ProtocolSerializer(self.protocol).data["locked_by_full_name"],
+			"Иванов И.И.",
+		)
+
+	def test_protocol_can_assign_one_measurer_as_both_experts(self):
+		serializer = ProtocolSerializer(
+			self.protocol,
+			data={"expert_1": self.measurer.id, "expert_2": self.measurer.id},
+			partial=True,
+		)
+		self.assertTrue(serializer.is_valid(), serializer.errors)
+		serializer.save()
+		self.protocol.refresh_from_db()
+		self.assertEqual(self.protocol.expert_1_id, self.measurer.id)
+		self.assertEqual(self.protocol.expert_2_id, self.measurer.id)
+
+		manager_serializer = ProtocolSerializer(
+			self.protocol,
+			data={"expert_1": self.manager.id},
+			partial=True,
+		)
+		self.assertTrue(manager_serializer.is_valid(), manager_serializer.errors)
+
+		invalid_serializer = ProtocolSerializer(
+			self.protocol,
+			data={"expert_1": self.operator.id},
+			partial=True,
+		)
+		self.assertFalse(invalid_serializer.is_valid())
+		self.assertIn("expert_1", invalid_serializer.errors)
 
 	def test_locked_protocol_cannot_be_opened_by_second_user(self):
 		self.authenticate(self.measurer)
@@ -826,6 +951,73 @@ class ProtocolTemplateGenerationTests(SimpleTestCase):
 			{"example": "value", "equipment_rows": {}, "protocol_page_count": "40"},
 		)
 
+	def test_expert_placeholder_name_uses_full_surname_and_initials(self):
+		expert = SimpleNamespace(
+			last_name="Иванов",
+			first_name="Иван",
+			employee_profile=SimpleNamespace(
+				middle_name="Иванович",
+				has_middle_name=True,
+			),
+		)
+		self.assertEqual(build_expert_full_name(expert), "Иванов И.И.")
+
+	def test_tech_record_does_not_insert_experts_without_placeholders(self):
+		template_path = Path(__file__).parent / "templates" / "tech_record_template_v2.docx"
+		with TemporaryDirectory() as temp_dir:
+			output_path = Path(temp_dir) / "tech_record.docx"
+			render_protocol_docx(
+				template_path,
+				output_path,
+				{
+					"expert_1_full_name": "Иванов И.И.",
+					"expert_2_full_name": "Петров П.П.",
+				},
+			)
+
+			document = Document(output_path)
+
+		expert_rows = [
+			row
+			for table in document.tables
+			for row in table.rows
+			if row.cells and "Эксперт ИЛ (ФИО)" in row.cells[0].text
+		]
+		self.assertEqual(len(expert_rows), 2)
+		self.assertNotIn("Иванов И.И.", expert_rows[0].cells[0].text)
+		self.assertNotIn("Петров П.П.", expert_rows[1].cells[0].text)
+		self.assertNotIn("{{ expert_", document.element.xml)
+
+	def test_renderer_replaces_expert_values_only_at_explicit_placeholders(self):
+		with TemporaryDirectory() as temp_dir:
+			template_path = Path(temp_dir) / "tech_record_template.docx"
+			document = Document()
+			table = document.add_table(rows=2, cols=1)
+			table.rows[0].cells[0].text = "Эксперт ИЛ (ФИО) {{ expert_1_full_name }}"
+			table.rows[1].cells[0].text = "Эксперт ИЛ (ФИО) {{ expert_2_full_name }}"
+			document.save(template_path)
+
+			output_path = Path(temp_dir) / "tech_record.docx"
+			render_protocol_docx(
+				template_path,
+				output_path,
+				{
+					"expert_1_full_name": "Иванов И.И.",
+					"expert_2_full_name": "Петров П.П.",
+				},
+			)
+
+			output_document = Document(output_path)
+
+		self.assertEqual(
+			output_document.tables[0].rows[0].cells[0].text,
+			"Эксперт ИЛ (ФИО) Иванов И.И.",
+		)
+		self.assertEqual(
+			output_document.tables[0].rows[1].cells[0].text,
+			"Эксперт ИЛ (ФИО) Петров П.П.",
+		)
+
 	def render_template_with_photos(self, temp_dir, count):
 		photos = []
 		for index in range(count):
@@ -929,6 +1121,8 @@ class ProtocolTemplateGenerationTests(SimpleTestCase):
 		placeholder_aliases, condition_aliases = load_placeholder_aliases()
 
 		context = {name: name for name in placeholder_aliases}
+		context["bumper_to_body_distance_front_right_mm"] = "12"
+		context["a_16_7_bumper_front_right_value"] = "12 мм"
 		for source_tag in condition_aliases:
 			match = re.fullmatch(
 				r"{%\s*tr\s+if\s+(?:not\s+)?([A-Za-z0-9_]+)\s*%}",
@@ -944,6 +1138,7 @@ class ProtocolTemplateGenerationTests(SimpleTestCase):
 
 		add_protocol_placeholder_aliases(context)
 		self.assertEqual(context["a_8_13_2_conclusion"], "-")
+		self.assertEqual(context["a_16_7_bumper_front_right_value"], "12 мм")
 		self.assertEqual(
 			context["a_16_16_conclusion"],
 			"exhaust_pipe_protrusion_conclusion",
@@ -1246,6 +1441,43 @@ class ProtocolFileStorageTests(TestCase):
 		self.assertEqual((self.in_progress / self.folder / third["file_path"]).read_bytes(), b"third")
 		self.assertEqual(ProtocolPhoto.objects.filter(protocol=self.protocol).count(), 1)
 
+	def test_photos_23_to_31_wait_six_minutes_after_photo_22(self):
+		blocked_without_stand_photo = self.upload_photo("gas_test_photo")
+		self.assertEqual(blocked_without_stand_photo.status_code, 400)
+		self.assertEqual(blocked_without_stand_photo.data["code"], "photo_upload_wait")
+		self.assertIsNone(blocked_without_stand_photo.data["retry_after_seconds"])
+
+		stand_photo = self.upload_photo("stand_test_photo").data
+		blocked_while_waiting = self.upload_photo("speed_photo")
+		self.assertEqual(blocked_while_waiting.status_code, 400)
+		self.assertGreater(blocked_while_waiting.data["retry_after_seconds"], 0)
+		self.assertFalse(ProtocolPhoto.objects.filter(photo_type="speed_photo").exists())
+
+		ProtocolPhoto.objects.filter(pk=stand_photo["id"]).update(
+			created_at=timezone.now() - timedelta(minutes=5, seconds=59),
+		)
+		still_blocked = self.upload_photo("gas_test_photo")
+		self.assertEqual(still_blocked.status_code, 400)
+
+		ProtocolPhoto.objects.filter(pk=stand_photo["id"]).update(
+			created_at=timezone.now() - timedelta(minutes=6, seconds=1),
+		)
+		allowed = self.upload_photo("speed_photo")
+		self.assertEqual(allowed.status_code, 201)
+
+	def test_replacing_photo_22_restarts_photo_upload_delay(self):
+		stand_photo = self.upload_photo("stand_test_photo").data
+		ProtocolPhoto.objects.filter(pk=stand_photo["id"]).update(
+			created_at=timezone.now() - timedelta(minutes=7),
+		)
+		self.assertEqual(self.upload_photo("speed_photo").status_code, 201)
+
+		replacement = self.upload_photo("stand_test_photo", "replacement.jpg").data
+		blocked_replacement = self.upload_photo("speed_photo", "retry.jpg")
+		self.assertEqual(blocked_replacement.status_code, 400)
+		self.assertTrue(ProtocolPhoto.objects.filter(pk=replacement["id"]).exists())
+		self.assertTrue(ProtocolPhoto.objects.filter(photo_type="speed_photo").exists())
+
 	def test_only_photo_slots_are_accepted_and_listed(self):
 		self.assertEqual(self.upload_photo("other").status_code, 400)
 		self.assertEqual(self.upload_photo("").status_code, 400)
@@ -1300,6 +1532,31 @@ class ProtocolFileStorageTests(TestCase):
 		docx_titles = [photo["title"] for photo in build_photo_values(self.protocol)["protocol_photos"]]
 		self.assertNotIn("Скол на стекле", docx_titles)
 
+	def test_docx_includes_photo_slots_regardless_of_vehicle(self):
+		ProtocolMeasurement.objects.create(
+			protocol=self.protocol,
+			fuel_type="electric",
+			mileage_km=1000,
+		)
+		self.make_protocol_file(self.in_progress, "photos/gas.jpg")
+		self.make_protocol_file(self.in_progress, "photos/noise.jpg")
+		ProtocolPhoto.objects.create(
+			protocol=self.protocol,
+			photo_type="gas_test_photo",
+			file_path="photos/gas.jpg",
+		)
+		ProtocolPhoto.objects.create(
+			protocol=self.protocol,
+			photo_type="noise_test_photo",
+			file_path="photos/noise.jpg",
+		)
+
+		photos = build_photo_values(self.protocol)["protocol_photos"]
+		self.assertEqual(
+			[photo["title"] for photo in photos],
+			["Измерение параметров отработавших газов", "Измерение уровня шума"],
+		)
+
 	def test_extra_photo_rename_moves_file(self):
 		photo_id = self.upload_extra_photo("Царапина").data["id"]
 
@@ -1331,17 +1588,49 @@ class ProtocolFileStorageTests(TestCase):
 			"photo_type": "acceptance_photo",
 			"title": "Приемка ТС",
 			"description": "Эксперт с открытым капотом ТС",
-			"group": "after_conditions",
+			"group": "after_header",
 		})
 		groups = [slot["group"] for slot in slots]
+		expected_group_counts = {
+			"after_header": 15,
+			"after_lights_geometry": 1,
+			"after_engine": 1,
+			"after_steering_transmission": 5,
+			"after_gas_test": 1,
+			"after_brakes": 1,
+			"after_lights_main": 1,
+			"after_misc": 6,
+		}
+		self.assertEqual(set(groups), set(expected_group_counts))
 		self.assertEqual(
-			[groups.count(group) for group in (
-				"after_conditions",
-				"after_steering_transmission",
-				"after_brakes",
-				"after_lights_geometry",
-			)],
-			[11, 1, 13, 6],
+			{group: groups.count(group) for group in expected_group_counts},
+			expected_group_counts,
+		)
+		groups_by_photo_type = {slot["photo_type"]: slot["group"] for slot in slots}
+		self.assertEqual(
+			{
+				photo_type: groups_by_photo_type[photo_type]
+				for photo_type in (
+					"glass_transmission_photo",
+					"seat_belts_photo",
+					"stand_test_photo",
+					"gas_test_photo",
+					"noise_test_photo",
+					"headlight_intensity_photo",
+					"front_view",
+					"speed_photo",
+				)
+			},
+			{
+				"glass_transmission_photo": "after_lights_geometry",
+				"seat_belts_photo": "after_engine",
+				"stand_test_photo": "after_steering_transmission",
+				"gas_test_photo": "after_gas_test",
+				"noise_test_photo": "after_brakes",
+				"headlight_intensity_photo": "after_lights_main",
+				"front_view": "after_misc",
+				"speed_photo": "after_misc",
+			},
 		)
 		self.assertEqual(slots[-1]["title"], "Измерение скорости ТС")
 		self.assertEqual(
@@ -2572,6 +2861,28 @@ class EvaluationSheetTests(SimpleTestCase):
 					self.assertIn(f"{{{{ ev_{row.key}_{suffix} }}}}", text)
 
 class ProtocolApplicabilityTests(SimpleTestCase):
+	def test_a1314_double_leaf_door_status_and_conclusion(self):
+		reason = (
+			"не применяется (на ТС отсутствует двустворчатая дверная конструкция "
+			"для обеспечения доступа к передним и задним сиденьям)"
+		)
+		cases = (
+			(True, "соответствует", "Соответствует требованиям ТР ТС 018/2011 Приложение №4 п.3.2.14"),
+			(False, reason, "-"),
+			(None, "не указано", "-"),
+		)
+
+		for door_present, expected_status, expected_conclusion in cases:
+			with self.subTest(door_present=door_present):
+				values = build_applicability_values(
+					SimpleNamespace(),
+					SimpleNamespace(double_leaf_door_present=door_present),
+					SimpleNamespace(),
+					{},
+				)
+				self.assertEqual(values["applicable_13_14"], expected_status)
+				self.assertEqual(values["result_a_13_14_conclusion"], expected_conclusion)
+
 	def test_required_lights_are_always_present_in_document_context(self):
 		lights = (
 			SimpleNamespace(),

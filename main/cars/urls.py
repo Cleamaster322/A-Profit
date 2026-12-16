@@ -27,6 +27,7 @@ from .views import (
     get_all_models,
     get_all_protocols,
     get_all_users,
+    get_measurers,
     get_brand,
     get_car_data,
     get_car_data_by_configuration,
@@ -235,6 +236,7 @@ urlpatterns = [
     # --- USERS ---
     # =========================================================
     path('get-all-users/', get_all_users),
+    path('get-measurers/', get_measurers),
     path('get-user/', get_user),
     path('users/create/', create_employee_user),
     path('users/<int:user_id>/update/', update_employee_user),

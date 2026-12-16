@@ -209,7 +209,7 @@ function ProtocolInspectionVehicle({
                     selectFieldSx,
                     label: "Количество посадочных мест",
                     name: "seats_count",
-                    md: 12,
+                    md: 6,
                     options: [
                         {value: "2", label: "2"},
                         {value: "2/2", label: "2/2"},
@@ -218,6 +218,18 @@ function ProtocolInspectionVehicle({
                         {value: "2/2/3", label: "2/2/3"},
                         {value: "2/3/2", label: "2/3/2"},
                         {value: "2/3/3", label: "2/3/3"},
+                    ],
+                })}
+                {renderSelect({
+                    form,
+                    handleChange,
+                    selectFieldSx,
+                    label: "Двустворчатая дверь",
+                    name: "double_leaf_door_present",
+                    md: 6,
+                    options: [
+                        {value: "true", label: "Наличие"},
+                        {value: "false", label: "Отсутствие"},
                     ],
                 })}
             </Grid>

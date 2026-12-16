@@ -4,9 +4,15 @@ from uuid import uuid4
 from rest_framework import serializers
 from django.contrib.auth.models import User, Group
 from django.conf import settings
+from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
+from .employee_names import (
+    format_employee_full_name,
+    format_employee_short_name,
+    get_employee_middle_name,
+)
 from .photo_slots import EXTRA_PHOTO_TYPE, PHOTO_SLOT_TITLES, extra_photos, slot_photos
 from .services.equipment_verification import normalize_verification_number, verification_end_date
 from .services.protocol_docx.calculations import (
@@ -21,6 +27,7 @@ from .models import (
     Configuration,
     CarData,
     EquipmentVerification,
+    EmployeeProfile,
     Protocol,
     ProtocolMeasurement,
     ProtocolBrake,
@@ -476,6 +483,35 @@ class ProtocolSerializer(DashFieldsSerializerMixin, serializers.ModelSerializer)
 
         return value
 
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        errors = {}
+
+        for field_name in ('expert_1', 'expert_2'):
+            employee = attrs.get(field_name)
+            if employee is None:
+                continue
+
+            current_id = getattr(self.instance, f'{field_name}_id', None)
+            if employee.pk == current_id:
+                continue
+
+            is_eligible_expert = (
+                employee.is_active
+                and not employee.is_superuser
+                and employee.groups.filter(name__in=['measurer', 'manager']).exists()
+            )
+            if not is_eligible_expert:
+                errors[field_name] = (
+                    'Можно выбрать только действующего сотрудника с ролью '
+                    '«Замерщик» или «Руководитель».'
+                )
+
+        if errors:
+            raise serializers.ValidationError(errors)
+
+        return attrs
+
     def validate_owner_name(self, value):
         return normalize_owner_name(value)
 
@@ -483,7 +519,7 @@ class ProtocolSerializer(DashFieldsSerializerMixin, serializers.ModelSerializer)
         if not obj.locked_by:
             return None
 
-        full_name = f"{obj.locked_by.last_name} {obj.locked_by.first_name}".strip()
+        full_name = format_employee_short_name(obj.locked_by)
 
         if full_name:
             return full_name
@@ -494,7 +530,7 @@ class ProtocolSerializer(DashFieldsSerializerMixin, serializers.ModelSerializer)
         if not obj.cancelled_by:
             return None
 
-        full_name = f"{obj.cancelled_by.last_name} {obj.cancelled_by.first_name}".strip()
+        full_name = format_employee_short_name(obj.cancelled_by)
 
         if full_name:
             return full_name
@@ -784,7 +820,7 @@ class ProtocolDetailSerializer(SlotPhotosMixin, DashFieldsSerializerMixin, seria
         if not obj.locked_by:
             return None
 
-        full_name = f"{obj.locked_by.last_name} {obj.locked_by.first_name}".strip()
+        full_name = format_employee_short_name(obj.locked_by)
 
         if full_name:
             return full_name
@@ -795,7 +831,7 @@ class ProtocolDetailSerializer(SlotPhotosMixin, DashFieldsSerializerMixin, seria
         if not obj.cancelled_by:
             return None
 
-        full_name = f"{obj.cancelled_by.last_name} {obj.cancelled_by.first_name}".strip()
+        full_name = format_employee_short_name(obj.cancelled_by)
 
         if full_name:
             return full_name
@@ -827,7 +863,7 @@ class ProtocolFullSerializer(SlotPhotosMixin, DashFieldsSerializerMixin, seriali
         if not obj.locked_by:
             return None
 
-        full_name = f"{obj.locked_by.last_name} {obj.locked_by.first_name}".strip()
+        full_name = format_employee_short_name(obj.locked_by)
 
         if full_name:
             return full_name
@@ -838,7 +874,7 @@ class ProtocolFullSerializer(SlotPhotosMixin, DashFieldsSerializerMixin, seriali
         if not obj.cancelled_by:
             return None
 
-        full_name = f"{obj.cancelled_by.last_name} {obj.cancelled_by.first_name}".strip()
+        full_name = format_employee_short_name(obj.cancelled_by)
 
         if full_name:
             return full_name
@@ -1226,6 +1262,8 @@ def get_user_role_label(user):
 class UserSerializer(serializers.ModelSerializer):
     role = serializers.SerializerMethodField()
     role_label = serializers.SerializerMethodField()
+    middle_name = serializers.SerializerMethodField()
+    has_middle_name = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -1234,6 +1272,8 @@ class UserSerializer(serializers.ModelSerializer):
             'username',
             'first_name',
             'last_name',
+            'middle_name',
+            'has_middle_name',
             'email',
             'is_staff',
             'is_superuser',
@@ -1257,6 +1297,13 @@ class UserSerializer(serializers.ModelSerializer):
     def get_role_label(self, obj):
         return get_user_role_label(obj)
 
+    def get_middle_name(self, obj):
+        return get_employee_middle_name(obj)
+
+    def get_has_middle_name(self, obj):
+        profile = getattr(obj, 'employee_profile', None)
+        return bool(profile and profile.has_middle_name)
+
 
 class CreateUserSerializer(serializers.Serializer):
     username = serializers.CharField(
@@ -1278,6 +1325,15 @@ class CreateUserSerializer(serializers.Serializer):
         required=False,
         allow_blank=True
     )
+    middle_name = serializers.CharField(
+        max_length=150,
+        required=False,
+        allow_blank=True
+    )
+    has_middle_name = serializers.BooleanField(
+        required=False,
+        default=False
+    )
     email = serializers.EmailField(
         required=False,
         allow_blank=True
@@ -1286,6 +1342,24 @@ class CreateUserSerializer(serializers.Serializer):
         choices=USER_ROLE_CHOICES,
         required=True
     )
+
+    def validate(self, attrs):
+        middle_name = attrs.get('middle_name', '').strip()
+        has_middle_name = attrs.get('has_middle_name', False)
+
+        if has_middle_name and not middle_name:
+            raise serializers.ValidationError({
+                'middle_name': 'Введите отчество или снимите флажок «Есть отчество».'
+            })
+
+        if not has_middle_name and middle_name:
+            raise serializers.ValidationError({
+                'middle_name': 'Отметьте флажок «Есть отчество» для сохранения отчества.'
+            })
+
+        attrs['middle_name'] = middle_name
+        attrs['has_middle_name'] = has_middle_name
+        return attrs
 
     def validate_username(self, value):
         username = value.strip()
@@ -1303,20 +1377,28 @@ class CreateUserSerializer(serializers.Serializer):
 
         password = validated_data.pop('password')
         role = validated_data.pop('role')
+        middle_name = validated_data.pop('middle_name')
+        has_middle_name = validated_data.pop('has_middle_name')
 
-        user = User.objects.create_user(
-            username=validated_data.get('username'),
-            password=password,
-            first_name=validated_data.get('first_name', ''),
-            last_name=validated_data.get('last_name', ''),
-            email=validated_data.get('email', ''),
-            is_staff=False,
-            is_superuser=False,
-            is_active=True,
-        )
+        with transaction.atomic():
+            user = User.objects.create_user(
+                username=validated_data.get('username'),
+                password=password,
+                first_name=validated_data.get('first_name', ''),
+                last_name=validated_data.get('last_name', ''),
+                email=validated_data.get('email', ''),
+                is_staff=False,
+                is_superuser=False,
+                is_active=True,
+            )
 
-        group = Group.objects.get(name=role)
-        user.groups.add(group)
+            group = Group.objects.get(name=role)
+            user.groups.add(group)
+            EmployeeProfile.objects.create(
+                user=user,
+                middle_name=middle_name,
+                has_middle_name=has_middle_name,
+            )
 
         return user
 
@@ -1331,6 +1413,14 @@ class UpdateUserSerializer(serializers.Serializer):
         max_length=150,
         required=False,
         allow_blank=True
+    )
+    middle_name = serializers.CharField(
+        max_length=150,
+        required=False,
+        allow_blank=True
+    )
+    has_middle_name = serializers.BooleanField(
+        required=False
     )
     email = serializers.EmailField(
         required=False,
@@ -1362,6 +1452,28 @@ class UpdateUserSerializer(serializers.Serializer):
 
         return value
 
+    def validate(self, attrs):
+        profile = getattr(self.instance, 'employee_profile', None)
+        has_middle_name = attrs.get(
+            'has_middle_name',
+            bool(profile and profile.has_middle_name),
+        )
+        middle_name = attrs.get(
+            'middle_name',
+            profile.middle_name if profile else '',
+        ).strip()
+
+        if has_middle_name and not middle_name:
+            raise serializers.ValidationError({
+                'middle_name': 'Введите отчество или снимите флажок «Есть отчество».'
+            })
+
+        if 'has_middle_name' in attrs or 'middle_name' in attrs:
+            attrs['has_middle_name'] = has_middle_name
+            attrs['middle_name'] = middle_name if has_middle_name else ''
+
+        return attrs
+
     def update(self, instance, validated_data):
         ensure_user_role_groups()
 
@@ -1369,19 +1481,29 @@ class UpdateUserSerializer(serializers.Serializer):
 
         new_password = validated_data.pop("new_password", "")
         role = validated_data.pop("role")
+        middle_name = validated_data.pop("middle_name", None)
+        has_middle_name = validated_data.pop("has_middle_name", None)
 
-        instance.first_name = validated_data.get("first_name", "")
-        instance.last_name = validated_data.get("last_name", "")
-        instance.email = validated_data.get("email", "")
+        with transaction.atomic():
+            instance.first_name = validated_data.get("first_name", "")
+            instance.last_name = validated_data.get("last_name", "")
+            instance.email = validated_data.get("email", "")
 
-        if new_password:
-            instance.set_password(new_password)
+            if new_password:
+                instance.set_password(new_password)
 
-        instance.save()
+            instance.save()
 
-        instance.groups.clear()
-        group = Group.objects.get(name=role)
-        instance.groups.add(group)
+            instance.groups.clear()
+            group = Group.objects.get(name=role)
+            instance.groups.add(group)
+
+            if middle_name is not None and has_middle_name is not None:
+                profile, _created = EmployeeProfile.objects.get_or_create(user=instance)
+                profile.middle_name = middle_name
+                profile.has_middle_name = has_middle_name
+                profile.save(update_fields=['middle_name', 'has_middle_name'])
+                instance.employee_profile = profile
 
         return instance
 
