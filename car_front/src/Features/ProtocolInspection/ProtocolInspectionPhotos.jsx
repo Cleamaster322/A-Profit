@@ -157,7 +157,7 @@ function ProtocolInspectionPhotos({
                 return false;
             }
 
-            return !(lowMileage && slot.photo_type === "gas_test_photo");
+            return !((electric || lowMileage) && slot.photo_type === "gas_test_photo");
         }),
         [slots, group, electric, lowMileage, glonassPresent]
     );

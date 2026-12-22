@@ -145,7 +145,6 @@ class EquipmentVerificationInline(admin.TabularInline):
 
 @admin.register(Equipment)
 class EquipmentAdmin(admin.ModelAdmin):
-    # Добавление и удаление оборудования — отдельный шаг доработки.
     list_display = ('code', 'code_end', 'name', 'kind', 'is_active')
     list_filter = ('kind', 'is_active')
     exclude = None
@@ -160,9 +159,6 @@ class EquipmentAdmin(admin.ModelAdmin):
     )
     search_fields = ('code', 'name')
     inlines = (EquipmentVerificationInline,)
-
-    def has_add_permission(self, request):
-        return False
 
     def has_delete_permission(self, request, obj=None):
         return False

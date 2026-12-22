@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.contrib import admin
 from django.contrib.auth.models import Group, User
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -912,6 +913,41 @@ def write_fake_docx(template_path, output_path, context):
 
 
 class ProtocolTemplateGenerationTests(SimpleTestCase):
+	def test_photo_context_excludes_slots_hidden_by_vehicle_data(self):
+		measurement = SimpleNamespace(fuel_type="petrol", mileage_km=3000, glonass_button_present=True)
+		protocol = SimpleNamespace(measurement=measurement)
+		photo_types = ("emergency_call_photo", "gas_test_photo", "noise_test_photo", "speed_photo")
+		photos = [SimpleNamespace(photo_type=photo_type) for photo_type in photo_types]
+		all_titles = {
+			"Проверка УВЭОС",
+			"Измерение параметров отработавших газов",
+			"Измерение уровня шума",
+			"Измерение скорости ТС",
+		}
+
+		with TemporaryDirectory() as temp_dir:
+			photo_path = Path(temp_dir) / "photo.jpg"
+			photo_path.write_bytes(b"photo")
+			with patch("cars.services.protocol_docx.context.slot_photos", return_value=photos), patch(
+				"cars.services.protocol_docx.context.photo_absolute_path", return_value=photo_path,
+			):
+				def titles():
+					return {photo["title"] for photo in build_photo_values(protocol)["protocol_photos"]}
+
+				self.assertEqual(titles(), all_titles)
+				measurement.mileage_km = 2999
+				measurement.glonass_button_present = False
+				self.assertEqual(titles(), {"Измерение уровня шума", "Измерение скорости ТС"})
+				measurement.fuel_type = "electric"
+				measurement.mileage_km = 3000
+				measurement.glonass_button_present = True
+				self.assertEqual(titles(), {"Проверка УВЭОС", "Измерение скорости ТС"})
+				measurement.fuel_type = "diesel"
+				measurement.mileage_km = None
+				measurement.glonass_button_present = None
+				self.assertEqual(titles(), all_titles - {"Проверка УВЭОС"})
+				self.assertTrue(photo_path.is_file())
+
 	def test_generator_uses_the_single_protocol_template(self):
 		protocol = SimpleNamespace(id=42)
 
@@ -1532,30 +1568,53 @@ class ProtocolFileStorageTests(TestCase):
 		docx_titles = [photo["title"] for photo in build_photo_values(self.protocol)["protocol_photos"]]
 		self.assertNotIn("Скол на стекле", docx_titles)
 
-	def test_docx_includes_photo_slots_regardless_of_vehicle(self):
-		ProtocolMeasurement.objects.create(
+	def test_docx_photos_follow_current_vehicle_data_without_deleting_files(self):
+		measurement = ProtocolMeasurement.objects.create(
 			protocol=self.protocol,
-			fuel_type="electric",
-			mileage_km=1000,
+			fuel_type="petrol",
+			mileage_km=3000,
+			glonass_button_present=True,
 		)
-		self.make_protocol_file(self.in_progress, "photos/gas.jpg")
-		self.make_protocol_file(self.in_progress, "photos/noise.jpg")
-		ProtocolPhoto.objects.create(
-			protocol=self.protocol,
-			photo_type="gas_test_photo",
-			file_path="photos/gas.jpg",
-		)
-		ProtocolPhoto.objects.create(
-			protocol=self.protocol,
-			photo_type="noise_test_photo",
-			file_path="photos/noise.jpg",
-		)
+		photo_types = ("emergency_call_photo", "gas_test_photo", "noise_test_photo", "speed_photo")
+		for photo_type in photo_types:
+			file_path = f"photos/{photo_type}.jpg"
+			self.make_protocol_file(self.in_progress, file_path)
+			ProtocolPhoto.objects.create(
+				protocol=self.protocol,
+				photo_type=photo_type,
+				file_path=file_path,
+			)
 
-		photos = build_photo_values(self.protocol)["protocol_photos"]
-		self.assertEqual(
-			[photo["title"] for photo in photos],
-			["Измерение параметров отработавших газов", "Измерение уровня шума"],
-		)
+		def titles():
+			return {photo["title"] for photo in build_photo_values(self.protocol)["protocol_photos"]}
+
+		all_titles = {
+			"Проверка УВЭОС",
+			"Измерение параметров отработавших газов",
+			"Измерение уровня шума",
+			"Измерение скорости ТС",
+		}
+		self.assertEqual(titles(), all_titles)
+
+		measurement.mileage_km = 2999
+		measurement.glonass_button_present = False
+		measurement.save(update_fields=["mileage_km", "glonass_button_present"])
+		self.assertEqual(titles(), {"Измерение уровня шума", "Измерение скорости ТС"})
+
+		measurement.fuel_type = "electric"
+		measurement.mileage_km = 3000
+		measurement.glonass_button_present = True
+		measurement.save(update_fields=["fuel_type", "mileage_km", "glonass_button_present"])
+		self.assertEqual(titles(), {"Проверка УВЭОС", "Измерение скорости ТС"})
+
+		measurement.fuel_type = "diesel"
+		measurement.mileage_km = None
+		measurement.glonass_button_present = None
+		measurement.save(update_fields=["fuel_type", "mileage_km", "glonass_button_present"])
+		self.assertEqual(titles(), all_titles - {"Проверка УВЭОС"})
+		self.assertEqual(self.protocol.photos.count(), 4)
+		for photo_type in photo_types:
+			self.assertTrue((self.in_progress / self.folder / "photos" / f"{photo_type}.jpg").is_file())
 
 	def test_extra_photo_rename_moves_file(self):
 		photo_id = self.upload_extra_photo("Царапина").data["id"]
@@ -2270,6 +2329,33 @@ class ProtocolFileStorageTests(TestCase):
 
 		self.assertFalse((old_root / self.folder).exists())
 		self.assertTrue((self.in_progress / self.folder / photo.file_path).exists())
+
+
+class EquipmentAdminTests(SimpleTestCase):
+	def test_equipment_addition_respects_permissions_and_accepts_catalog_fields(self):
+		equipment_admin = admin.site._registry[Equipment]
+		allowed = SimpleNamespace(user=SimpleNamespace(has_perm=lambda permission: True))
+		denied = SimpleNamespace(user=SimpleNamespace(has_perm=lambda permission: False))
+
+		self.assertTrue(equipment_admin.has_add_permission(allowed))
+		self.assertFalse(equipment_admin.has_add_permission(denied))
+		self.assertFalse(equipment_admin.has_delete_permission(allowed))
+
+		form_class = equipment_admin.get_form(allowed)
+		form = form_class(data={
+			"code": "ВО089",
+			"code_end": "ВО104",
+			"name": "Снаряженная масса, 15 кг",
+			"kind": "vo",
+			"specs": "Для испытаний",
+			"is_active": "on",
+		})
+		with patch.object(Equipment, "validate_unique"):
+			self.assertTrue(form.is_valid(), form.errors)
+		equipment = form.save(commit=False)
+		self.assertEqual(equipment.code_end, "ВО104")
+		self.assertEqual(equipment.kind, "vo")
+		self.assertTrue(equipment.is_active)
 
 
 class EquipmentVerificationTests(TestCase):
@@ -3275,7 +3361,7 @@ class ProtocolApplicabilityTests(SimpleTestCase):
 		)
 		self.assertEqual(
 			values["applicable_21_7"],
-			"не применяется (пробег ТС менее 3000 км)",
+			"не применяется (ТС оборудовано дизельным двигателем)",
 		)
 		self.assertEqual(
 			values["applicable_2_1"],
@@ -3632,9 +3718,12 @@ class ProtocolApplicabilityTests(SimpleTestCase):
 	def test_eco_checks_apply_fuel_rules_and_inclusive_mileage_threshold(self):
 		protocol = SimpleNamespace()
 		cases = [
-			("diesel", 1000, "не применяется (пробег ТС менее 3000 км)", "не применяется (пробег ТС менее 3000 км)"),
+			("diesel", 1000, "не применяется (ТС оборудовано дизельным двигателем)", "не применяется (пробег ТС менее 3000 км)"),
+			("electric", 1000, "не применяется (ТС оборудовано только электродвигателем)", "не применяется (ТС оборудовано только электродвигателем)"),
 			("electric", 5000, "не применяется (ТС оборудовано только электродвигателем)", "не применяется (ТС оборудовано только электродвигателем)"),
-			("petrol", 2999, "не применяется (пробег ТС менее 3000 км)", "не применяется (пробег ТС менее 3000 км)"),
+			("petrol", 2999, "не применяется (пробег ТС менее 3000 км)", "не применяется (ТС оборудовано бензиновым двигателем)"),
+			("hybrid_petrol", 1000, "не применяется (пробег ТС менее 3000 км)", "не применяется (ТС оборудовано бензиновым двигателем)"),
+			("hybrid_diesel", 1000, "не применяется (ТС оборудовано дизельным двигателем)", "не применяется (пробег ТС менее 3000 км)"),
 			("petrol", 3000, "соответствует", "не применяется (ТС оборудовано бензиновым двигателем)"),
 			("diesel", 3000, "не применяется (ТС оборудовано дизельным двигателем)", "соответствует"),
 			# Гибрид-бензин — как бензин, гибрид-дизель — как дизель.
@@ -3655,6 +3744,25 @@ class ProtocolApplicabilityTests(SimpleTestCase):
 
 				self.assertEqual(values["result_a_21_7_status"], co_status)
 				self.assertEqual(values["result_a_21_8_status"], smoke_status)
+				if co_status != "соответствует":
+					self.assertEqual(eco_values["full_result_a_21_7"], co_status)
+				if smoke_status != "соответствует":
+					self.assertEqual(eco_values["full_result_a_21_8"], smoke_status)
+				context = {**values, **eco_values}
+				applicability = build_applicability_values(protocol, measurement, SimpleNamespace(), context)
+				self.assertEqual(applicability["applicable_21_7"], eco_values["full_result_a_21_7"])
+				self.assertEqual(applicability["applicable_21_8"], eco_values["full_result_a_21_8"])
+				placeholder_aliases, condition_aliases = load_placeholder_aliases()
+				alias_context = {key: "" for key in placeholder_aliases}
+				for source_tag in condition_aliases:
+					match = re.fullmatch(r"{%\s*tr\s+if\s+(?:not\s+)?([A-Za-z0-9_]+)\s*%}", source_tag)
+					if match:
+						alias_context.setdefault(match.group(1), False)
+				alias_context.update(context)
+				alias_context.update(applicability)
+				add_protocol_placeholder_aliases(alias_context)
+				self.assertEqual(alias_context["a_21_7_conclusion"], eco_values["full_result_a_21_7"])
+				self.assertEqual(alias_context["a_21_8_conclusion"], eco_values["full_result_a_21_8"])
 				self.assertEqual(
 					eco_values["a_21_7_low_mileage"],
 					mileage is not None and mileage < 3000,

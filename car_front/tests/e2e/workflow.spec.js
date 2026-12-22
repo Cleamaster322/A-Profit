@@ -101,6 +101,61 @@ test("measurer can open a protocol measurement route from the dashboard", async 
     await expect(page).toHaveURL(/\/protocols\/1\/measurement$/);
 });
 
+test("photo visibility follows vehicle data and sections change places without moving photo groups", async ({page}) => {
+    await authenticate(page);
+    await mockApi(page);
+    await page.route("**/cars/get-measurers/", (route) => route.fulfill({json: []}));
+    await page.route("**/cars/protocols/1/full/", (route) => route.fulfill({
+        json: {
+            ...measurementProtocol,
+            measurement: {fuel_type: "electric", mileage_km: 3000, glonass_button_present: true},
+            photos: [],
+        },
+    }));
+    await page.route("**/cars/protocol-photo-slots/", (route) => route.fulfill({json: [
+        {photo_type: "glass_transmission_photo", title: "Измерение светопропускания стекла", group: "after_lights_geometry"},
+        {photo_type: "emergency_call_photo", title: "Проверка УВЭОС", group: "after_steering_transmission"},
+        {photo_type: "stand_test_photo", title: "Испытания на тормозном стенде", group: "after_steering_transmission"},
+        {photo_type: "gas_test_photo", title: "Измерение параметров отработавших газов", group: "after_gas_test"},
+        {photo_type: "noise_test_photo", title: "Измерение уровня шума", group: "after_brakes"},
+        {photo_type: "headlight_intensity_photo", title: "Измерение силы света фар", group: "after_lights_main"},
+    ]}));
+
+    await page.goto("/protocols/1/measurement");
+    const gas = page.getByText("Измерение параметров отработавших газов", {exact: true});
+    const noise = page.getByText("Измерение уровня шума", {exact: true});
+    const emergency = page.getByText("Проверка УВЭОС", {exact: true});
+    await expect(emergency).toBeVisible();
+    await expect(gas).toHaveCount(0);
+    await expect(noise).toHaveCount(0);
+
+    const ordered = await page.locator("body").evaluate((body) => {
+        const find = (text) => [...body.querySelectorAll("h5, h6, p")]
+            .find((element) => element.textContent.trim() === text);
+        const elements = [
+            "8. Осветительные приборы",
+            "Измерение светопропускания стекла",
+            "9. Геометрия установки световых приборов",
+            "Измерение силы света фар",
+        ].map(find);
+        return elements.every(Boolean) && elements.slice(1).every(
+            (element, index) => elements[index].compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+    });
+    expect(ordered).toBeTruthy();
+
+    await page.locator('select[name="fuel_type"]').selectOption("diesel");
+    await expect(gas).toBeVisible();
+    await expect(noise).toBeVisible();
+    await page.locator('input[name="mileage_km"]').fill("2999");
+    await expect(gas).toHaveCount(0);
+    await expect(noise).toBeVisible();
+    await page.locator('select[name="glonass_button_present"]').selectOption("false");
+    await expect(emergency).toHaveCount(0);
+    await page.locator('input[name="mileage_km"]').fill("3000");
+    await expect(gas).toBeVisible();
+});
+
 test("operator route renders operator protocol list", async ({page}) => {
     await authenticate(page);
     await mockApi(page, "operator");

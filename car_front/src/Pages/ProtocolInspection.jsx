@@ -3231,9 +3231,9 @@ function ProtocolInspection({measurementMode = false}) {
 
                     {renderPhotoGroup("after_header")}
 
-                    <Box ref={lightsGeometryRef}>
-                        <BlockError message={blockErrors.lightsGeometry}/>
-                        <ProtocolInspectionLightsGeometry {...commonSectionProps} />
+                    <Box ref={lightsMainRef}>
+                        <BlockError message={blockErrors.lightsMain}/>
+                        <ProtocolInspectionLightsMain {...commonSectionProps} />
                     </Box>
 
                     {renderPhotoGroup("after_lights_geometry")}
@@ -3270,9 +3270,9 @@ function ProtocolInspection({measurementMode = false}) {
 
                     {renderPhotoGroup("after_brakes")}
 
-                    <Box ref={lightsMainRef}>
-                        <BlockError message={blockErrors.lightsMain}/>
-                        <ProtocolInspectionLightsMain {...commonSectionProps} />
+                    <Box ref={lightsGeometryRef}>
+                        <BlockError message={blockErrors.lightsGeometry}/>
+                        <ProtocolInspectionLightsGeometry {...commonSectionProps} />
                     </Box>
 
                     {renderPhotoGroup("after_lights_main")}

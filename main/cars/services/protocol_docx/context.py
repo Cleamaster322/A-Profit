@@ -194,6 +194,29 @@ def is_fuel_diesel(value):
     return value in ["diesel", "hybrid_diesel"]
 
 
+def eco_not_applicable_reasons(fuel_type, mileage):
+    low_mileage_reason = (
+        "не применяется (пробег ТС менее 3000 км)"
+        if mileage is not None and mileage < 3000
+        else None
+    )
+    if fuel_type == "electric":
+        reason = "не применяется (ТС оборудовано только электродвигателем)"
+        return reason, reason
+
+    co_reason = (
+        "не применяется (ТС оборудовано дизельным двигателем)"
+        if is_fuel_diesel(fuel_type)
+        else low_mileage_reason
+    )
+    smoke_reason = (
+        "не применяется (ТС оборудовано бензиновым двигателем)"
+        if is_fuel_petrol_like(fuel_type)
+        else low_mileage_reason
+    )
+    return co_reason, smoke_reason
+
+
 def conclusion_text(*lines):
     return "\n".join(lines)
 
@@ -830,26 +853,13 @@ def build_dynamic_result_values(protocol, measurement, light):
     mileage = decimal_value(getattr(measurement, "mileage_km", None))
 
     mileage_below_3000 = mileage is not None and mileage < 3000
+    co_not_applicable, smoke_not_applicable = eco_not_applicable_reasons(fuel_type, mileage)
 
-    if mileage_below_3000:
+    if co_not_applicable:
         add_direct_result_pair(
             values,
             "result_a_21_7",
-            "не применяется (пробег ТС менее 3000 км)",
-            "-",
-        )
-    elif is_fuel_diesel(fuel_type):
-        add_direct_result_pair(
-            values,
-            "result_a_21_7",
-            "не применяется (ТС оборудовано дизельным двигателем)",
-            "-",
-        )
-    elif fuel_type == "electric":
-        add_direct_result_pair(
-            values,
-            "result_a_21_7",
-            "не применяется (ТС оборудовано только электродвигателем)",
+            co_not_applicable,
             "-",
         )
     else:
@@ -860,25 +870,11 @@ def build_dynamic_result_values(protocol, measurement, light):
             CONCLUSIONS["a_21_7"],
         )
 
-    if mileage_below_3000:
+    if smoke_not_applicable:
         add_direct_result_pair(
             values,
             "result_a_21_8",
-            "не применяется (пробег ТС менее 3000 км)",
-            "-",
-        )
-    elif is_fuel_petrol_like(fuel_type):
-        add_direct_result_pair(
-            values,
-            "result_a_21_8",
-            "не применяется (ТС оборудовано бензиновым двигателем)",
-            "-",
-        )
-    elif fuel_type == "electric":
-        add_direct_result_pair(
-            values,
-            "result_a_21_8",
-            "не применяется (ТС оборудовано только электродвигателем)",
+            smoke_not_applicable,
             "-",
         )
     else:
@@ -888,8 +884,6 @@ def build_dynamic_result_values(protocol, measurement, light):
             True,
             CONCLUSIONS["a_21_8"],
         )
-
-    mileage_below_3000 = mileage is not None and mileage < 3000
 
     if fuel_type == "electric":
         add_direct_result_pair(
@@ -1560,30 +1554,9 @@ def build_eco_values(protocol, measurement):
 
     mileage_below_3000 = mileage is not None and mileage < 3000
 
-    co_applicable = not mileage_below_3000 and not is_fuel_diesel(fuel_type) and fuel_type != "electric"
-    diesel_applicable = (
-        not mileage_below_3000
-        and not is_fuel_petrol_like(fuel_type)
-        and fuel_type != "electric"
-    )
-
-    if mileage_below_3000:
-        co_not_applicable_text = "не применяется (пробег ТС менее 3000 км)"
-    elif is_fuel_diesel(fuel_type):
-        co_not_applicable_text = "не применяется (ТС оборудовано дизельным двигателем)"
-    elif fuel_type == "electric":
-        co_not_applicable_text = "не применяется (ТС оборудовано только электродвигателем)"
-    else:
-        co_not_applicable_text = None
-
-    if mileage_below_3000:
-        diesel_not_applicable_text = "не применяется (пробег ТС менее 3000 км)"
-    elif is_fuel_petrol_like(fuel_type):
-        diesel_not_applicable_text = "не применяется (ТС оборудовано бензиновым двигателем)"
-    elif fuel_type == "electric":
-        diesel_not_applicable_text = "не применяется (ТС оборудовано только электродвигателем)"
-    else:
-        diesel_not_applicable_text = None
+    co_not_applicable_text, diesel_not_applicable_text = eco_not_applicable_reasons(fuel_type, mileage)
+    co_applicable = co_not_applicable_text is None
+    diesel_applicable = diesel_not_applicable_text is None
 
     # U для CO по газоанализатору (±0,03 %): 1,65 · 0,03 / √3 ≈ 0,03 %.
     co_u = fmt_num(u_co_pct(), 2)
@@ -1788,12 +1761,24 @@ def build_dash_conclusion_values(context, measurement):
 
 def build_photo_values(protocol):
     """
-    Фото для раздела «5. Фотоматериалы»: все загруженные фото схемы в её порядке,
-    подпись — название фото без номера. Фото без файла на диске пропускаются.
+    Фото для раздела «5. Фотоматериалы»: видимые на сайте фото схемы в её порядке.
+    Фото без файла на диске пропускаются.
     """
     photos = []
+    measurement = get_related(protocol, "measurement")
+    electric = getattr(measurement, "fuel_type", None) == "electric"
+    mileage = decimal_value(getattr(measurement, "mileage_km", None))
+    low_mileage = mileage is not None and mileage < 3000
+    glonass_present = getattr(measurement, "glonass_button_present", None) is True
 
     for photo in slot_photos(protocol):
+        if photo.photo_type == "emergency_call_photo" and not glonass_present:
+            continue
+        if photo.photo_type == "gas_test_photo" and (electric or low_mileage):
+            continue
+        if photo.photo_type == "noise_test_photo" and electric:
+            continue
+
         path = photo_absolute_path(photo, protocol)
 
         if path is not None and path.is_file():
